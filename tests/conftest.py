@@ -1,0 +1,72 @@
+import tempfile
+import pytest
+from pathlib import Path
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from backend.app.database import Base, get_db
+from backend.app.main import app
+from backend.app.services.storage import LocalStorageService
+import backend.app.services.storage as storage_module
+
+
+@pytest.fixture(scope="session")
+def temp_dir():
+    with tempfile.TemporaryDirectory() as tmp:
+        yield Path(tmp)
+
+
+@pytest.fixture(scope="function")
+def test_db_session(temp_dir):
+    db_path = temp_dir / "test_app.db"
+    engine = create_engine(
+        f"sqlite:///{db_path}",
+        connect_args={"check_same_thread": False}
+    )
+    TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    Base.metadata.create_all(bind=engine)
+
+    session = TestingSessionLocal()
+    try:
+        yield session
+    finally:
+        session.close()
+        Base.metadata.drop_all(bind=engine)
+
+
+@pytest.fixture(scope="function")
+def test_storage(temp_dir):
+    storage_dir = temp_dir / "storage"
+    service = LocalStorageService(base_dir=str(storage_dir))
+    return service
+
+
+@pytest.fixture(scope="function")
+def client(test_db_session, test_storage, monkeypatch):
+    # Override get_db dependency
+    def override_get_db():
+        yield test_db_session
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    # Monkeypatch storage service across modules
+    monkeypatch.setattr(storage_module, "get_storage_service", lambda: test_storage)
+
+    import backend.app.api.routes.invoices as invoices_route_module
+    monkeypatch.setattr(invoices_route_module, "get_storage_service", lambda: test_storage)
+
+    import backend.app.api.routes.health as health_route_module
+    monkeypatch.setattr(health_route_module, "get_storage_service", lambda: test_storage)
+
+    import backend.app.api.routes.export as export_route_module
+    monkeypatch.setattr(export_route_module, "get_storage_service", lambda: test_storage)
+
+    import backend.app.services.excel_exporter as exporter_module
+    monkeypatch.setattr(exporter_module, "get_storage_service", lambda: test_storage)
+
+    with TestClient(app) as test_client:
+        yield test_client
+
+    app.dependency_overrides.clear()
+

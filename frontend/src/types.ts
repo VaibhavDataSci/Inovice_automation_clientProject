@@ -1,0 +1,198 @@
+export interface Invoice {
+  id: string;
+  filename: string;
+  file_path: string;
+  file_hash?: string;
+  file_size_bytes?: number;
+  page_count: number;
+  batch_id?: string;
+  supplier_name?: string;
+  supplier_gstin?: string;
+  invoice_number?: string;
+  invoice_date?: string;
+  buyer_name?: string;
+  buyer_gstin?: string;
+  total_taxable_amount?: number;
+  total_tax_amount?: number;
+  total_invoice_amount?: number;
+  processing_status: 'uploaded' | 'queued' | 'ready_for_ocr' | 'processing' | 'extracted' | 'needs_review' | 'verified' | 'failed';
+  error_message?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InvoiceListResponse {
+  total: number;
+  items: Invoice[];
+  status_summary: Record<string, number>;
+}
+
+export interface UploadItemResult {
+  filename: string;
+  status: 'uploaded' | 'duplicate_warning' | 'failed';
+  invoice?: Invoice;
+  existing_invoice_id?: string;
+  existing_invoice?: Invoice;
+  error?: string;
+  sha256?: string;
+}
+
+export interface UploadBatchResponse {
+  batch_id: string;
+  total_files: number;
+  uploaded_count: number;
+  duplicate_count: number;
+  failed_count: number;
+  items: UploadItemResult[];
+}
+
+export interface HealthStatus {
+  status: string;
+  database: string;
+  storage: {
+    backend: string;
+    initialized: boolean;
+    base_dir?: string;
+  };
+  version: string;
+  timestamp: string;
+}
+
+export interface ProductRow {
+  id: string;
+  invoice_id: string;
+  page_number: number;
+  line_number: number;
+  type: string;
+  group_name?: string | null;
+  brand?: string | null;
+  item_code?: string | null;
+  product_name?: string | null;
+  print_name?: string | null;
+  unit?: string | null;
+  opening_stock?: number | null;
+  opening_stock_value?: number | null;
+  purchase_price?: number | null;
+  sale_price?: number | null;
+  min_sale_price?: number | null;
+  mrp?: number | null;
+  hsn_sac?: string | null;
+  gst_rate?: number | null;
+  sale_discount_pct?: number | null;
+  raw_quantity?: number | null;
+  raw_list_price?: number | null;
+  raw_discount_percent?: number | null;
+  raw_taxable_amount?: number | null;
+  raw_gst_rate?: number | null;
+  review_status: string;
+  is_approved: boolean;
+  validation_warnings?: string[] | null;
+  is_manually_edited?: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProductRowUpdate {
+  product_name?: string | null;
+  hsn_sac?: string | null;
+  raw_quantity?: number | null;
+  unit?: string | null;
+  purchase_price?: number | null;
+  gst_rate?: number | null;
+  raw_taxable_amount?: number | null;
+  brand?: string | null;
+  group_name?: string | null;
+  sale_price?: number | null;
+  type?: string | null;
+  item_code?: string | null;
+  print_name?: string | null;
+  cess_rate?: number | null;
+  description?: string | null;
+  expected_updated_at?: string | null;
+}
+
+export interface ManualProductRowCreate {
+  product_name: string;
+  hsn_sac?: string | null;
+  raw_quantity?: number | null;
+  unit?: string | null;
+  purchase_price?: number | null;
+  gst_rate?: number | null;
+  raw_taxable_amount?: number | null;
+  brand?: string | null;
+  group_name?: string | null;
+  sale_price?: number | null;
+  type?: string;
+  page_number?: number;
+  line_number?: number;
+}
+
+export interface ReviewSummaryResponse {
+  invoice_id: string;
+  total_rows: number;
+  approved_rows: number;
+  pending_rows: number;
+  needs_review_rows: number;
+  missing_mandatory: number;
+  all_approved: boolean;
+}
+
+export interface ProductRowListResponse {
+  total: number;
+  invoice_id: string;
+  items: ProductRow[];
+}
+
+export interface ExtractionSummaryResponse {
+  invoice_id: string;
+  status: string;
+  supplier_name?: string | null;
+  supplier_gstin?: string | null;
+  invoice_number?: string | null;
+  invoice_date?: string | null;
+  buyer_name?: string | null;
+  buyer_gstin?: string | null;
+  total_taxable_amount?: number | null;
+  total_tax_amount?: number | null;
+  total_invoice_amount?: number | null;
+  total_items_extracted: number;
+  items: ProductRow[];
+}
+
+export interface BlockedRowDetail {
+  row_id: string;
+  invoice_id: string;
+  invoice_filename: string;
+  line_number: number;
+  product_name?: string | null;
+  missing_fields: string[];
+}
+
+export interface ExportPreviewResponse {
+  total_selected_invoices: number;
+  total_product_rows: number;
+  approved_rows: number;
+  pending_rows: number;
+  blocked_rows_count: number;
+  blocked_rows: BlockedRowDetail[];
+  eligible_rows_count: number;
+  can_export: boolean;
+}
+
+export interface ExportBatchResponse {
+  id: string;
+  filename: string;
+  row_count: number;
+  source_invoice_count: number;
+  source_invoice_ids: string[];
+  exported_by?: string | null;
+  created_at: string;
+  download_url: string;
+}
+
+export interface ExportHistoryResponse {
+  total: number;
+  batches: ExportBatchResponse[];
+}
+
+
