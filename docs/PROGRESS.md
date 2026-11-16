@@ -31,6 +31,12 @@ The coding agent must update this file at the end of every work session. Do not 
 
 ## Session log
 
+### Editable Quantity and Sale Price Inputs (2026-11-16)
+- Replaced the Review & Approval workspace Quantity and Sale Price spinner controls with standard editable text inputs using decimal input hints.
+- Preserved empty/intermediate editing states, rejected non-numeric and negative characters at the UI boundary, and retained the existing backend validation and save mechanisms.
+- Applied the same targeted input behavior to the manual item entry form.
+- Verification: `frontend/npm run build` passed with 0 TypeScript errors; `./.venv/bin/pytest -q` passed 93 tests with 10 existing warnings.
+
 ### Client-Facing UI Polish & Removal of Internal Development References (2026-11-16)
 - **Removal of Internal Development References**:
   - Removed all occurrences of `Phase 1` through `Phase 6`, `Phase 5 Active`, and `Authoritative Template Cloner` from the header, dashboard, and footer.

@@ -35,6 +35,12 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
 
 ## Evidence Log
 
+### Editable Quantity and Sale Price Inputs (2026-11-16)
+- Frontend production build: `cd frontend && npm run build` — passed with 0 TypeScript errors.
+- Frontend component diagnostics: `ReviewWorkspace.tsx` — no errors found.
+- Backend regression suite: `./.venv/bin/pytest -q` — **93 passed, 10 existing warnings** in 55.14s.
+- The regression suite covers review updates and persistence, approval gating, end-to-end workflow, and Excel export; no backend or database code was modified.
+
 ### Phase 5 Test Run (2026-11-13)
 - **Suite**: 84 passed in 53.33s (`pytest -v`).
 - **New Tests Added**: 14 tests in `tests/test_export.py`.

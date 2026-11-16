@@ -128,6 +128,8 @@ export default function ReviewWorkspace({
     setDirtyRows((prev) => new Set(prev).add(rowId));
   };
 
+  const isDecimalInput = (value: string) => /^\d*\.?\d*$/.test(value);
+
   // Save changes to backend
   const handleSaveRow = async (rowId: string) => {
     const rawEdits = editStates[rowId];
@@ -654,11 +656,15 @@ export default function ReviewWorkspace({
                         {/* Quantity */}
                         <td className="py-2 px-2">
                           <input
-                            type="number"
-                            step="any"
+                            type="text"
+                            inputMode="decimal"
                             value={curQty !== null && curQty !== undefined ? curQty : ''}
                             disabled={isApproved}
-                            onChange={(e) => handleFieldChange(row.id, 'raw_quantity', e.target.value ? parseFloat(e.target.value) : null)}
+                            onChange={(e) => {
+                              if (isDecimalInput(e.target.value)) {
+                                handleFieldChange(row.id, 'raw_quantity', e.target.value);
+                              }
+                            }}
                             className={`w-full px-2 py-1 rounded text-xs border text-right font-mono ${getFieldIndicator(curQty)}`}
                           />
                         </td>
@@ -750,11 +756,15 @@ export default function ReviewWorkspace({
                         {/* Sale Price (Manual Entry) */}
                         <td className="py-2 px-2">
                           <input
-                            type="number"
-                            step="any"
+                            type="text"
+                            inputMode="decimal"
                             value={curSalePrice !== null && curSalePrice !== undefined ? curSalePrice : ''}
                             disabled={isApproved}
-                            onChange={(e) => handleFieldChange(row.id, 'sale_price', e.target.value ? parseFloat(e.target.value) : null)}
+                            onChange={(e) => {
+                              if (isDecimalInput(e.target.value)) {
+                                handleFieldChange(row.id, 'sale_price', e.target.value);
+                              }
+                            }}
                             className={`w-full px-2 py-1 rounded text-xs border text-right font-mono font-medium ${getFieldIndicator(curSalePrice, true)}`}
                             placeholder="Sale ₹*"
                             title="Enter the intended selling price"
@@ -930,10 +940,14 @@ export default function ReviewWorkspace({
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Quantity</label>
                   <input
-                    type="number"
-                    step="any"
+                    type="text"
+                    inputMode="decimal"
                     value={newRowData.raw_quantity}
-                    onChange={(e) => setNewRowData({ ...newRowData, raw_quantity: e.target.value })}
+                    onChange={(e) => {
+                      if (isDecimalInput(e.target.value)) {
+                        setNewRowData({ ...newRowData, raw_quantity: e.target.value });
+                      }
+                    }}
                     className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
                     placeholder="10"
                   />
@@ -997,10 +1011,14 @@ export default function ReviewWorkspace({
                     Sale Price*
                   </label>
                   <input
-                    type="number"
-                    step="any"
+                    type="text"
+                    inputMode="decimal"
                     value={newRowData.sale_price}
-                    onChange={(e) => setNewRowData({ ...newRowData, sale_price: e.target.value })}
+                    onChange={(e) => {
+                      if (isDecimalInput(e.target.value)) {
+                        setNewRowData({ ...newRowData, sale_price: e.target.value });
+                      }
+                    }}
                     className="w-full px-3 py-1.5 text-xs border border-indigo-200 bg-indigo-50/20 rounded-lg"
                     placeholder="₹ Selling price"
                     title="Enter the intended selling price"
