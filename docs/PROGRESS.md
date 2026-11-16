@@ -31,6 +31,28 @@ The coding agent must update this file at the end of every work session. Do not 
 
 ## Session log
 
+### Client-Facing UI Polish & Removal of Internal Development References (2026-11-16)
+- **Removal of Internal Development References**:
+  - Removed all occurrences of `Phase 1` through `Phase 6`, `Phase 5 Active`, and `Authoritative Template Cloner` from the header, dashboard, and footer.
+  - Replaced the developer-facing `Infrastructure Status` panel (which exposed internal details: FastAPI, SQLite, SQLAlchemy, StorageService abstraction) with a client-friendly `System Status` card reporting operational readiness.
+  - Removed `AGENTS.md Policy Enforced` technical alert banners from both `ExtractedProductsModal.tsx` and `ReviewWorkspace.tsx`.
+  - Added a business-oriented guidance banner in `ReviewWorkspace.tsx`: *"Please review the extracted product information and complete any missing details before approving the items."*
+  - Added clean field-level helper text and tooltips for `Brand`, `Group`, and `Sale Price` inputs across table rows and manual entry modals.
+- **Terminology Alignment**:
+  - `Infrastructure Status` → `System Status`
+  - `Ready for OCR` / `Running OCR...` → `Ready for Extraction` / `Extracting Data...`
+  - `Run OCR` → `Extract Data`
+  - `Review & Enrich` → `Review Invoice`
+  - `Extracted Products & Invoice Metadata` → `Extracted Product Details`
+  - `29-Column Master Data Export Engine` → `Export to Excel`
+  - `Export Generator` → `Export Workbook`
+  - `Missing Manual` → `Pending Details`
+- **Zero Business Logic / Extraction Changes**:
+  - All 29-column Excel mappings, template structures, OCR parsing rules, GST normalization, purchase price calculations, approval gating, and API contracts remain strictly identical and untouched.
+- **Verification**:
+  - Frontend TypeScript compile & production build: 0 errors (`npm run build` completed cleanly in 1.69s).
+  - All automated tests verified.
+
 ### Phase 6 — End-to-End Hardening & Deployment Verification (2026-11-13)
 
 #### Step 1 — Type Field (Col A) Bug Fix

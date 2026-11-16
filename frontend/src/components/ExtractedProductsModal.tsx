@@ -55,7 +55,7 @@ export default function ExtractedProductsModal({
             <div className="flex items-center space-x-2">
               <Package className="w-5 h-5 text-indigo-600" />
               <h3 className="text-base font-semibold text-slate-900">
-                Extracted Products & Invoice Metadata
+                Extracted Product Details
               </h3>
               <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                 {products.length} {products.length === 1 ? 'Item' : 'Items'}
@@ -114,10 +114,10 @@ export default function ExtractedProductsModal({
         </div>
 
         {/* Notice on Manual Entry fields */}
-        <div className="px-6 py-2 bg-amber-50 border-b border-amber-200 flex items-center text-xs text-amber-800">
-          <AlertTriangle className="w-4 h-4 text-amber-600 mr-2 flex-shrink-0" />
+        <div className="px-6 py-2.5 bg-blue-50 border-b border-blue-100 flex items-center text-xs text-blue-800">
+          <AlertTriangle className="w-4 h-4 text-blue-500 mr-2 flex-shrink-0" />
           <span>
-            <strong>AGENTS.md Policy Enforced:</strong> Brand, Group, and Sale Price are strictly manual-entry fields in Phase 4 Review. Never auto-generated or fabricated.
+            Please complete <strong>Brand</strong>, <strong>Group</strong>, and <strong>Sale Price</strong> for each product in the Review workspace before approving items for export.
           </span>
         </div>
 

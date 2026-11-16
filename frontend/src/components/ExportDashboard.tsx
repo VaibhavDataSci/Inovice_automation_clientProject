@@ -175,10 +175,10 @@ export default function ExportDashboard({
         <div>
           <h2 className="text-base font-bold text-slate-900 flex items-center">
             <FileSpreadsheet className="w-5 h-5 text-emerald-600 mr-2" />
-            29-Column Master Data Export Engine
+            Export to Excel
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Preserves authoritative template (`reference/Product_Master_Data.xlsx`, sheet `Item Import`), clears sample rows, and combines approved rows from selected invoices into one Excel file.
+            Generate structured Excel files combining approved items from selected supplier invoices.
           </p>
         </div>
 
@@ -191,7 +191,7 @@ export default function ExportDashboard({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Export Generator
+            Export Workbook
           </button>
           <button
             onClick={() => setActiveTab('history')}
@@ -280,7 +280,7 @@ export default function ExportDashboard({
 
             {eligibleInvoices.length === 0 ? (
               <div className="p-8 text-center text-slate-400 bg-slate-50 rounded-xl border border-slate-200 text-sm">
-                No extracted or verified invoices available yet. Run OCR extraction first.
+                No invoices ready for export yet. Extract data and review items first.
               </div>
             ) : (
               <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
@@ -433,15 +433,15 @@ export default function ExportDashboard({
                   <div className="text-2xs text-slate-500 space-y-1 pt-1">
                     <p className="flex items-center">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1.5" />
-                      Preserves exact 29-column headers on sheet `Item Import`
+                      Standard 29-column Item Import format
                     </p>
                     <p className="flex items-center">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1.5" />
-                      All 992 sample template records excluded
+                      Includes only approved items from selected invoices
                     </p>
                     <p className="flex items-center">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1.5" />
-                      All prices & quantities written as numeric cells
+                      Validated numeric pricing and quantities
                     </p>
                   </div>
                 </div>
@@ -463,12 +463,12 @@ export default function ExportDashboard({
                 {isExporting ? (
                   <>
                     <RotateCw className="w-4 h-4 animate-spin mr-1.5" />
-                    Generating 29-Col Excel...
+                    Generating Excel...
                   </>
                 ) : (
                   <>
                     <FileSpreadsheet className="w-4 h-4 mr-1.5" />
-                    Export {preview ? preview.eligible_rows_count : 0} Rows to Excel
+                    Export {preview ? preview.eligible_rows_count : 0} Items to Excel
                   </>
                 )}
               </button>

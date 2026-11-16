@@ -334,7 +334,7 @@ export default function UploadZone({ onUploadComplete }: UploadZoneProps) {
                   <span className="font-medium text-slate-800 truncate">{item.filename}</span>
                 </div>
                 <span className="text-slate-500 text-[11px] shrink-0 ml-2">
-                  {item.status === 'uploaded' && `${item.invoice?.page_count} pages • Ready for OCR`}
+                  {item.status === 'uploaded' && `${item.invoice?.page_count} pages • Ready for Extraction`}
                   {item.status === 'duplicate_warning' && 'Duplicate detected'}
                   {item.status === 'failed' && item.error}
                 </span>

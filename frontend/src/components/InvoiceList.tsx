@@ -136,8 +136,8 @@ export default function InvoiceList({
     { id: 'all', label: 'All Invoices', count: Object.values(statusSummary).reduce((a, b) => a + b, 0) },
     { id: 'verified', label: 'Verified', count: statusSummary['verified'] || 0 },
     { id: 'needs_review', label: 'Needs Review', count: statusSummary['needs_review'] || 0 },
-    { id: 'extracted', label: 'Extracted', count: statusSummary['extracted'] || 0 },
-    { id: 'ready_for_ocr', label: 'Ready for OCR', count: statusSummary['ready_for_ocr'] || 0 },
+    { id: 'extracted', label: 'Data Extracted', count: statusSummary['extracted'] || 0 },
+    { id: 'ready_for_ocr', label: 'Ready for Extraction', count: statusSummary['ready_for_ocr'] || 0 },
     { id: 'uploaded', label: 'Uploaded', count: statusSummary['uploaded'] || 0 },
     { id: 'queued', label: 'Queued', count: statusSummary['queued'] || 0 },
     { id: 'failed', label: 'Failed', count: statusSummary['failed'] || 0 },
@@ -150,10 +150,10 @@ export default function InvoiceList({
         <div>
           <h2 className="text-base font-semibold text-slate-900 flex items-center">
             <FileText className="w-5 h-5 text-indigo-600 mr-2" />
-            Invoice Management & Queue
+            Invoice Queue
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Manage uploaded supplier invoices, check file integrity, view PDFs, and inspect lifecycle readiness.
+            Upload and manage supplier invoices. Extract product data and track processing status.
           </p>
         </div>
 
@@ -288,13 +288,13 @@ export default function InvoiceList({
                     {inv.processing_status === 'processing' && (
                       <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
                         <RotateCw className="w-3 h-3 mr-1 animate-spin text-indigo-600" />
-                        Running OCR...
+                        Extracting Data...
                       </span>
                     )}
                     {inv.processing_status === 'ready_for_ocr' && (
                       <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
                         <CheckCircle className="w-3 h-3 mr-1" />
-                        Ready for OCR
+                        Ready for Extraction
                       </span>
                     )}
                     {inv.processing_status === 'uploaded' && (
@@ -323,14 +323,14 @@ export default function InvoiceList({
                   {/* Actions */}
                   <td className="py-3 px-4 text-right whitespace-nowrap">
                     <div className="flex items-center justify-end space-x-1.5">
-                      {/* Extract OCR Trigger Button */}
+                      {/* Extract Data Trigger Button */}
                       {(inv.processing_status === 'ready_for_ocr' ||
                         inv.processing_status === 'uploaded' ||
                         inv.processing_status === 'failed') && (
                         <button
                           onClick={() => handleExtract(inv)}
                           disabled={extractingId === inv.id}
-                          title="Run OCR Extraction"
+                          title="Extract invoice data"
                           className="inline-flex items-center px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-xs font-semibold shadow-xs transition disabled:opacity-50"
                         >
                           {extractingId === inv.id ? (
@@ -341,23 +341,23 @@ export default function InvoiceList({
                           ) : (
                             <>
                               <Sparkles className="w-3 h-3 mr-1" />
-                              Run OCR
+                              Extract Data
                             </>
                           )}
                         </button>
                       )}
 
-                      {/* Review & Enrich Button */}
+                      {/* Review Invoice Button */}
                       {(inv.processing_status === 'extracted' ||
                         inv.processing_status === 'needs_review' ||
                         inv.processing_status === 'verified') && onOpenReview && (
                         <button
                           onClick={() => onOpenReview(inv)}
-                          title="Open Side-by-Side Review & Verification Workspace"
+                          title="Open review and approval workspace"
                           className="inline-flex items-center px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-xs font-semibold shadow-2xs transition"
                         >
                           <Sparkles className="w-3 h-3 mr-1" />
-                          Review & Enrich
+                          Review Invoice
                         </button>
                       )}
 
@@ -400,7 +400,7 @@ export default function InvoiceList({
                         <button
                           onClick={() => handleRetry(inv.id)}
                           disabled={retryingId === inv.id}
-                          title="Re-queue for OCR"
+                          title="Re-queue for processing"
                           className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-slate-100 rounded transition"
                         >
                           <RotateCw

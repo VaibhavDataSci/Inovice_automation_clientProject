@@ -2,11 +2,9 @@ import { useEffect, useState, useCallback } from 'react';
 import {
   FileSpreadsheet,
   RefreshCw,
-  ShieldCheck,
   CheckCircle2,
   AlertCircle,
-  Database,
-  HardDrive,
+  Activity,
 } from 'lucide-react';
 import UploadZone from './components/UploadZone';
 import InvoiceList from './components/InvoiceList';
@@ -88,10 +86,10 @@ export default function App() {
             </div>
             <div>
               <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-                Supplier Invoice to Excel Automation
+                Supplier Invoice to Excel
               </h1>
               <p className="text-xs text-slate-500">
-                Phase 5: Exact 29-Column Master Data Export Engine • Authoritative Template Cloner
+                Manage supplier invoices, review extracted products and export structured Excel files.
               </p>
             </div>
           </div>
@@ -108,7 +106,7 @@ export default function App() {
               Refresh Data
             </button>
             <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
-              Phase 5 Active
+              {healthLoading ? 'Checking...' : health?.status === 'healthy' ? '● System Ready' : '● Offline'}
             </span>
           </div>
         </div>
@@ -123,71 +121,39 @@ export default function App() {
         />
       ) : (
         <main className="max-w-7xl mx-auto px-6 py-8 flex-1 w-full space-y-6">
-          {/* Core Infrastructure & System Diagnostics */}
-          <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-              <h2 className="text-base font-semibold text-slate-900 flex items-center">
-                <ShieldCheck className="w-5 h-5 text-indigo-600 mr-2" />
-                Infrastructure Status
-              </h2>
-              {lastRefreshed && (
-                <span className="text-xs text-slate-400">Last synchronized: {lastRefreshed}</span>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
-              {/* FastAPI Backend */}
-              <div className="p-4 rounded-lg bg-slate-50 border border-slate-100 flex items-start space-x-3">
-                {healthLoading ? (
-                  <div className="w-5 h-5 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin mt-0.5" />
-                ) : health?.status === 'healthy' ? (
-                  <CheckCircle2 className="w-5 h-5 text-emerald-500 mt-0.5" />
-                ) : (
-                  <AlertCircle className="w-5 h-5 text-rose-500 mt-0.5" />
-                )}
+          {/* System Status */}
+          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-3">
+                <Activity className="w-5 h-5 text-indigo-600" />
                 <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">FastAPI Backend</p>
-                  <p className="text-sm font-medium text-slate-900 mt-0.5">
+                  <h2 className="text-sm font-semibold text-slate-900">System Status</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
                     {healthLoading
-                      ? 'Connecting...'
+                      ? 'Connecting to application services...'
                       : health?.status === 'healthy'
-                      ? 'Connected & Operational'
-                      : healthError || 'Offline'}
+                      ? 'All systems operational. Ready to process invoices.'
+                      : healthError || 'Unable to connect. Please check that the application is running.'}
                   </p>
-                  <p className="text-xs text-slate-400 mt-1">API Port: 8000</p>
                 </div>
               </div>
-
-              {/* Database Layer */}
-              <div className="p-4 rounded-lg bg-slate-50 border border-slate-100 flex items-start space-x-3">
-                <Database className="w-5 h-5 text-blue-500 mt-0.5" />
-                <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Database Layer</p>
-                  <p className="text-sm font-medium text-slate-900 mt-0.5">
-                    {healthLoading
-                      ? 'Checking...'
-                      : health?.database === 'connected'
-                      ? 'SQLite (Postgres Compatible)'
-                      : 'Disconnected'}
-                  </p>
-                  <p className="text-xs text-slate-400 mt-1">SQLAlchemy 2.0 ORM</p>
-                </div>
-              </div>
-
-              {/* Persistent Storage */}
-              <div className="p-4 rounded-lg bg-slate-50 border border-slate-100 flex items-start space-x-3">
-                <HardDrive className="w-5 h-5 text-amber-500 mt-0.5" />
-                <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">PDF Storage</p>
-                  <p className="text-sm font-medium text-slate-900 mt-0.5">
-                    {healthLoading
-                      ? 'Checking...'
-                      : health?.storage.initialized
-                      ? `Local Persistent (${health.storage.backend})`
-                      : 'Uninitialized'}
-                  </p>
-                  <p className="text-xs text-slate-400 mt-1">StorageService Abstraction</p>
-                </div>
+              <div className="flex items-center space-x-2">
+                {healthLoading ? (
+                  <div className="w-4 h-4 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+                ) : health?.status === 'healthy' ? (
+                  <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                    <CheckCircle2 className="w-3.5 h-3.5 mr-1.5 text-emerald-600" />
+                    Ready
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-rose-100 text-rose-800 border border-rose-200">
+                    <AlertCircle className="w-3.5 h-3.5 mr-1.5 text-rose-600" />
+                    Offline
+                  </span>
+                )}
+                {lastRefreshed && (
+                  <span className="text-xs text-slate-400">Updated: {lastRefreshed}</span>
+                )}
               </div>
             </div>
           </div>
@@ -206,7 +172,7 @@ export default function App() {
             onOpenReview={(inv) => setReviewingInvoice(inv)}
           />
 
-          {/* 29-Column Master Data Export Engine */}
+          {/* Excel Export Dashboard */}
           <ExportDashboard
             invoices={invoices}
             onOpenReview={(inv) => setReviewingInvoice(inv)}
@@ -216,7 +182,7 @@ export default function App() {
 
       {/* Footer */}
       <footer className="bg-white border-t border-slate-200 px-6 py-4 text-center text-xs text-slate-400">
-        Supplier Tax Invoice Automation • Phase 5: Exact 29-Column Excel Export Engine • Authoritative Template Clone
+        Supplier Invoice to Excel Automation
       </footer>
     </div>
   );
