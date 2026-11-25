@@ -372,6 +372,30 @@ class TestMultiInvoiceCombinedExport:
                 val = ws.cell(r, c).value
                 assert val != "None", f"String 'None' found at cell ({r}, {c})"
 
+    def test_corrected_gst_rate_is_used_in_export(
+        self, client, test_storage, sample_invoices_and_rows
+    ):
+        correction = client.patch(
+            "/api/invoices/inv_test_001/products/row_inv1_1",
+            json={"gst_rate": 12.0},
+        )
+        assert correction.status_code == 200
+        approval = client.post(
+            "/api/invoices/inv_test_001/products/row_inv1_1/approve"
+        )
+        assert approval.status_code == 200
+
+        export = client.post(
+            "/api/export/generate",
+            json={"invoice_ids": ["inv_test_001"]},
+        )
+        assert export.status_code == 201
+        download = client.get(
+            f"/api/export/batches/{export.json()['id']}/download"
+        )
+        workbook = openpyxl.load_workbook(io.BytesIO(download.content))
+        assert workbook["Item Import"].cell(2, 15).value == 12.0
+
     def test_export_history_endpoint(self, client, sample_invoices_and_rows):
         # Generate 2 exports
         client.post("/api/export/generate", json={"invoice_ids": ["inv_test_001"]})

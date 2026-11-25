@@ -35,6 +35,14 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
 
 ## Evidence Log
 
+### Evidence-Based GST Extraction and Editable Review (2026-11-18)
+- Parser regression coverage verifies mixed CGST+SGST rates mapped by HSN, IGST summary rates, GST summaries without `%` characters under explicit rate columns, invoice-level tax rates, ambiguous HSN mappings, and genuinely missing GST evidence.
+- `./.venv/bin/pytest -q tests/test_extraction.py::test_extract_invoice_api_idempotency_and_integrity` — **1 passed** in 51.73s. The 10-page reference PDF test verified expected GST for all 59 product rows across seven supplier entities, preserved a manual correction through OCR retry, retained the raw OCR rate, and checked page-level GST audit evidence.
+- Measured reference result: 59/59 rates matched expected invoice evidence (18% on pages 1–8 and 10; 5% on page 9, comprising CGST 2.5% + SGST 2.5%). The reference has no IGST invoice; IGST is covered by parser regression tests only.
+- `./.venv/bin/pytest -q` — **103 passed, 12 warnings** in 54.30s.
+- `cd frontend && npm run build` — **passed** (TypeScript compile and Vite production build, 1.35s).
+- GST API persistence, missing/invalid approval blocking, and corrected-rate export regressions are included in the full suite. No Excel columns or ordering changed.
+
 ### Editable Quantity and Sale Price Inputs (2026-11-16)
 - Frontend production build: `cd frontend && npm run build` — passed with 0 TypeScript errors.
 - Frontend component diagnostics: `ReviewWorkspace.tsx` — no errors found.

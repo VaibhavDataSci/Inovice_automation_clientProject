@@ -56,7 +56,7 @@ export default function ReviewWorkspace({
     unit: 'PCS',
     raw_taxable_amount: '',
     purchase_price: '',
-    gst_rate: '18',
+    gst_rate: '',
     brand: '',
     group_name: '',
     sale_price: '',
@@ -115,7 +115,8 @@ export default function ReviewWorkspace({
 
       // Auto-recalc purchase price preview if qty or taxable amount changes
       const origRow = rows.find((r) => r.id === rowId);
-      const curQty = field === 'raw_quantity' ? parseFloat(value) : (rowEdits.raw_quantity !== undefined ? rowEdits.raw_quantity : origRow?.raw_quantity);
+      const rawQtyVal = field === 'raw_quantity' ? value : (rowEdits.raw_quantity !== undefined ? rowEdits.raw_quantity : origRow?.raw_quantity);
+      const curQty = rawQtyVal !== null && rawQtyVal !== undefined && rawQtyVal !== '' ? parseFloat(String(rawQtyVal)) : null;
       const curTaxable = field === 'raw_taxable_amount' ? parseFloat(value) : (rowEdits.raw_taxable_amount !== undefined ? rowEdits.raw_taxable_amount : origRow?.raw_taxable_amount);
 
       if (curQty && curTaxable && curQty > 0 && field !== 'purchase_price') {
@@ -136,10 +137,19 @@ export default function ReviewWorkspace({
     if (!rawEdits) return;
 
     const origRow = rows.find((r) => r.id === rowId);
-    const edits = {
+    const edits: ProductRowUpdate = {
       ...rawEdits,
       expected_updated_at: origRow?.updated_at || undefined,
     };
+    if (typeof edits.raw_quantity === 'string') {
+      edits.raw_quantity = (edits.raw_quantity as string).trim() ? Number(edits.raw_quantity) : null;
+    }
+    if (typeof edits.sale_price === 'string') {
+      edits.sale_price = (edits.sale_price as string).trim() ? Number(edits.sale_price) : null;
+    }
+    if (typeof edits.gst_rate === 'string') {
+      edits.gst_rate = (edits.gst_rate as string).trim() ? Number(edits.gst_rate) : null;
+    }
 
     setSavingRowId(rowId);
     try {
@@ -260,7 +270,7 @@ export default function ReviewWorkspace({
         unit: newRowData.unit || 'PCS',
         raw_taxable_amount: newRowData.raw_taxable_amount ? parseFloat(newRowData.raw_taxable_amount) : null,
         purchase_price: newRowData.purchase_price ? parseFloat(newRowData.purchase_price) : null,
-        gst_rate: newRowData.gst_rate ? parseFloat(newRowData.gst_rate) : null,
+        gst_rate: newRowData.gst_rate.trim() ? parseFloat(newRowData.gst_rate) : null,
         brand: newRowData.brand || null,
         group_name: newRowData.group_name || null,
         sale_price: newRowData.sale_price ? parseFloat(newRowData.sale_price) : null,
@@ -288,7 +298,7 @@ export default function ReviewWorkspace({
         unit: 'PCS',
         raw_taxable_amount: '',
         purchase_price: '',
-        gst_rate: '18',
+        gst_rate: '',
         brand: '',
         group_name: '',
         sale_price: '',
@@ -356,6 +366,16 @@ export default function ReviewWorkspace({
         : 'border-red-300 bg-red-50 text-red-900 focus:border-red-500'; // RED for missing mandatory extracted
     }
     return 'border-emerald-300 bg-emerald-50/30 text-slate-900 focus:border-emerald-500'; // GREEN
+  };
+
+  const getGstIndicator = (val: string | number | null | undefined) => {
+    if (val === null || val === undefined || val === '') {
+      return 'border-red-300 bg-red-50 text-red-900 focus:border-red-500';
+    }
+    const rate = Number(val);
+    return [0, 5, 12, 18, 28].includes(rate)
+      ? 'border-emerald-300 bg-emerald-50/30 text-slate-900 focus:border-emerald-500'
+      : 'border-red-300 bg-red-50 text-red-900 focus:border-red-500';
   };
 
   return (
@@ -718,12 +738,17 @@ export default function ReviewWorkspace({
                         {/* GST Rate */}
                         <td className="py-2 px-2">
                           <input
-                            type="number"
-                            step="any"
+                            type="text"
+                            inputMode="decimal"
                             value={curGst !== null && curGst !== undefined ? curGst : ''}
                             disabled={isApproved}
-                            onChange={(e) => handleFieldChange(row.id, 'gst_rate', e.target.value ? parseFloat(e.target.value) : null)}
-                            className={`w-full px-2 py-1 rounded text-xs border text-right font-mono ${getFieldIndicator(curGst)}`}
+                            onChange={(e) => {
+                              if (isDecimalInput(e.target.value)) {
+                                handleFieldChange(row.id, 'gst_rate', e.target.value);
+                              }
+                            }}
+                            className={`w-full px-2 py-1 rounded text-xs border text-right font-mono ${getGstIndicator(curGst)}`}
+                            placeholder="GST %"
                           />
                         </td>
 
@@ -965,17 +990,18 @@ export default function ReviewWorkspace({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">GST Rate %</label>
-                  <select
+                  <input
+                    type="text"
+                    inputMode="decimal"
                     value={newRowData.gst_rate}
-                    onChange={(e) => setNewRowData({ ...newRowData, gst_rate: e.target.value })}
-                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
-                  >
-                    <option value="0">0%</option>
-                    <option value="5">5%</option>
-                    <option value="12">12%</option>
-                    <option value="18">18%</option>
-                    <option value="28">28%</option>
-                  </select>
+                    onChange={(e) => {
+                      if (isDecimalInput(e.target.value)) {
+                        setNewRowData({ ...newRowData, gst_rate: e.target.value });
+                      }
+                    }}
+                    className={`w-full px-3 py-1.5 text-xs border rounded-lg ${getGstIndicator(newRowData.gst_rate)}`}
+                    placeholder="GST %"
+                  />
                 </div>
               </div>
 

@@ -40,14 +40,22 @@ class ExtractionService:
             # 1. Retrieve PDF bytes from storage abstraction
             pdf_bytes = storage.get_file(invoice.file_path)
 
-            # 2. Idempotent cleanup: Delete any previously extracted product rows for this invoice
-            db.query(ProductRow).filter(ProductRow.invoice_id == invoice.id).delete()
-            db.commit()
-
-            # 3. Execute OCR extraction pipeline
+            # 2. Execute OCR before replacing persisted rows so failed retries are non-destructive.
             result = self.ocr_provider.extract_document(pdf_bytes)
 
-            # 4. Update Invoice metadata and totals
+            # Keep reviewer GST corrections when replacing rows on a successful retry.
+            previous_rows = (
+                db.query(ProductRow)
+                .filter(ProductRow.invoice_id == invoice.id)
+                .all()
+            )
+            manual_gst_by_location = {
+                (row.page_number, row.line_number): row.gst_rate
+                for row in previous_rows
+                if row.gst_rate != row.raw_gst_rate
+            }
+
+            # 3. Update Invoice metadata and totals
             if result.metadata.supplier_name:
                 invoice.supplier_name = result.metadata.supplier_name
             if result.metadata.supplier_gstin:
@@ -68,9 +76,33 @@ class ExtractionService:
                 "engine": result.engine_name,
                 "summary": result.raw_ocr_summary,
                 "page_count": len(result.pages),
+                "pages": [
+                    {
+                        "page_number": page.page_number,
+                        "text": page.text,
+                        "avg_confidence": page.avg_confidence,
+                    }
+                    for page in result.pages
+                ],
+                "gst_evidence": [
+                    {
+                        "page_number": item.page_number,
+                        "line_number": item.line_number,
+                        "hsn_sac": item.hsn_sac,
+                        "gst_rate": item.gst_rate,
+                        "gst_components": item.gst_components,
+                        "evidence": item.gst_evidence,
+                    }
+                    for item in result.items
+                ],
             }
 
-            # 5. Persist extracted product rows
+            # Replace rows only after successful OCR and capture of existing corrections.
+            db.query(ProductRow).filter(ProductRow.invoice_id == invoice.id).delete(
+                synchronize_session=False
+            )
+
+            # 4. Persist extracted product rows
             persisted_rows = []
             for item in result.items:
                 # Compile validation warnings
@@ -79,6 +111,8 @@ class ExtractionService:
                     warnings.append("HSN/SAC missing")
                 if not item.taxable_amount:
                     warnings.append("Taxable amount missing")
+                if item.gst_rate is None:
+                    warnings.append("GST rate missing or uncertain; manual correction required")
 
                 row = ProductRow(
                     invoice_id=invoice.id,
@@ -93,7 +127,10 @@ class ExtractionService:
                     purchase_price=item.purchase_price,
                     sale_price=None,  # Strictly manual-entry
                     hsn_sac=item.hsn_sac,
-                    gst_rate=item.gst_rate,
+                    gst_rate=manual_gst_by_location.get(
+                        (item.page_number, item.line_number),
+                        item.gst_rate,
+                    ),
                     sale_discount_pct=item.discount_percent,
                     raw_quantity=item.quantity,
                     raw_list_price=item.list_price,

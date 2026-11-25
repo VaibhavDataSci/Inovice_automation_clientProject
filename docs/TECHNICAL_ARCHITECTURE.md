@@ -2,6 +2,13 @@
 
 ## Implemented Architecture & System State (Phase 6 Baseline — Final)
 
+### GST Extraction Correction Follow-up (2026-11-18)
+- GST rates are now extracted only from labeled line-level tax data or explicitly identified invoice/HSN summaries. CGST+SGST components are combined; IGST is used directly. No supplier, HSN, or universal default is applied when evidence is unavailable.
+- HSN summary rates are mapped to matching product rows, using taxable amount only to disambiguate entries when it gives a unique match. Uncertain rates remain empty and are highlighted for human correction.
+- Invoice audit data retains OCR page text, GST evidence, and extracted components. A manually corrected GST value survives re-extraction while the original OCR rate remains available for traceability.
+- Reference-PDF test: 59/59 line-item rates matched the expected evidence across 10 pages and seven supplier entities (18% on pages 1–8 and 10; 5% on page 9). IGST is covered by synthetic parser tests; the reference document has no IGST invoice.
+- Current verification: `./.venv/bin/pytest -q` — 103 passed; `cd frontend && npm run build` — passed.
+
 ### Phase 6 Hardening Summary (2026-11-13)
 - **93 automated tests passing** (100% green, 54.57 s): `test_database` (4), `test_health` (2), `test_invoices` (15), `test_extraction` (4), `test_review` (49), `test_export` (16), `test_storage` (4), `test_end_to_end` (5).
 - **Frontend TypeScript build:** 0 errors, built in ~1.30 s.

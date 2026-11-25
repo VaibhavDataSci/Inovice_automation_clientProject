@@ -95,14 +95,14 @@ export interface ProductRow {
 export interface ProductRowUpdate {
   product_name?: string | null;
   hsn_sac?: string | null;
-  raw_quantity?: number | null;
+  raw_quantity?: number | string | null;
   unit?: string | null;
   purchase_price?: number | null;
-  gst_rate?: number | null;
+  gst_rate?: number | string | null;
   raw_taxable_amount?: number | null;
   brand?: string | null;
   group_name?: string | null;
-  sale_price?: number | null;
+  sale_price?: number | string | null;
   type?: string | null;
   item_code?: string | null;
   print_name?: string | null;

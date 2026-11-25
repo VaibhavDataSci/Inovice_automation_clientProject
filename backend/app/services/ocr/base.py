@@ -18,6 +18,8 @@ class ExtractedLineItem(BaseModel):
     discount_amount: Optional[float] = None
     taxable_amount: Optional[float] = None
     gst_rate: Optional[float] = None
+    gst_components: Dict[str, float] = Field(default_factory=dict)
+    gst_evidence: Optional[str] = None
     purchase_price: Optional[float] = None  # Calculated effective unit price: taxable / qty
     confidence_score: float = 1.0
     field_confidences: Dict[str, str] = Field(default_factory=dict)

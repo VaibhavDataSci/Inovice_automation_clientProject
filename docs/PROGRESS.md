@@ -4,8 +4,8 @@ The coding agent must update this file at the end of every work session. Do not 
 
 ## Current status
 - Current phase: Phase 6 — End-to-End Hardening & Deployment Verification (**COMPLETED**)
-- Status: All 10 deliverables verified. 93 automated tests passing (100% green). Frontend TypeScript build clean (0 errors). Full upload→OCR→review→export pipeline tested end-to-end. `scripts/backup_restore.py` implemented and tested. Known limitations documented. Ready for local client demonstration.
-- Last updated: 2026-11-13
+- Status: GST extraction correction implemented and verified against the 10-page reference PDF. Full backend suite: 103 passed. Frontend production build passes. Original OCR evidence and manual GST corrections are preserved. Existing workflow and 29-column export contract remain unchanged.
+- Last updated: 2026-11-18
 
 ## Confirmed requirements
 - Scanned supplier PDFs; batch and multipage support.
@@ -30,6 +30,25 @@ The coding agent must update this file at the end of every work session. Do not 
 ---
 
 ## Session log
+
+### Evidence-Based GST Extraction and Editable Review (2026-11-18)
+- Replaced implicit supplier/HSN GST defaults with evidence-based parsing of explicitly labeled line rates and invoice/HSN tax summaries. CGST+SGST rates are combined; IGST rates are used directly; ambiguous or unsupported rates remain empty and are flagged for review.
+- Added summary-to-line mapping by HSN and, where needed, a uniquely matching taxable amount. Preserved OCR page text, tax components, and GST evidence in invoice audit data.
+- Made GST editable as a decimal text field in the review workspace. Verified a manual correction is persisted and survives OCR retry without changing the saved original OCR rate.
+- Approval continues to block missing or invalid GST. Export uses the corrected row rate; the 29-column workbook mapping and ordering were not changed.
+- Reference verification: the 10-page PDF spans seven supplier entities and 59 product rows. The regression verified 59/59 line-item GST rates against the reference evidence: 18% on pages 1–8 and 10; 5% (CGST 2.5% + SGST 2.5%) on page 9. The reference does not contain an IGST case; IGST behavior is covered by synthetic parser regressions.
+- Validation:
+  - `./.venv/bin/pytest -q tests/test_extraction.py::test_extract_invoice_api_idempotency_and_integrity` — **1 passed** in 51.73s, including OCR retry, manual correction preservation, and GST audit evidence.
+  - `./.venv/bin/pytest -q` — **103 passed, 12 warnings** in 54.30s.
+  - `cd frontend && npm run build` — **passed**, TypeScript and Vite production build (1.35s).
+- Files changed: `backend/app/services/extraction_service.py`, `backend/app/services/ocr/base.py`, `backend/app/services/ocr/parser.py`, `frontend/src/components/ReviewWorkspace.tsx`, `frontend/src/types.ts`, `tests/test_extraction.py`, `tests/test_review.py`, `tests/test_export.py`, `docs/EXTRACTION_RULES.md`, `docs/PROGRESS.md`, `docs/TEST_PLAN.md`, and `docs/TECHNICAL_ARCHITECTURE.md`.
+- Limitations: reference-PDF rate verification does not measure IGST performance; no inference is made for invoices whose tax evidence cannot be reliably mapped.
+
+### Local Client Demo Startup (2026-11-18)
+- Confirmed the existing backend at `http://127.0.0.1:8000` responds healthy; database and local storage are connected.
+- Started the Vite frontend at `http://127.0.0.1:5173`; verified the UI reaches “System Ready” and loads the existing invoice queue.
+- No application code or business behavior changed.
+- Demo is local-only. Authentication is not implemented, so do not expose this instance to an untrusted network or the public internet.
 
 ### Editable Quantity and Sale Price Inputs (2026-11-16)
 - Replaced the Review & Approval workspace Quantity and Sale Price spinner controls with standard editable text inputs using decimal input hints.

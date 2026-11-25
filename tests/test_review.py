@@ -250,6 +250,21 @@ class TestUpdateProductRow:
         row_after = next(r for r in after.json()["items"] if r["id"] == first_row_id)
         assert row_after.get("raw_quantity") == original_raw_qty
 
+    def test_patch_gst_rate_persists_without_overwriting_raw_rate(self, client, extracted_invoice_id, first_row_id):
+        before = client.get(f"/api/invoices/{extracted_invoice_id}/products")
+        original = next(r for r in before.json()["items"] if r["id"] == first_row_id)
+
+        updated = client.patch(
+            f"/api/invoices/{extracted_invoice_id}/products/{first_row_id}",
+            json={"gst_rate": 12.0},
+        )
+        assert updated.status_code == 200
+
+        persisted = client.get(f"/api/invoices/{extracted_invoice_id}/products")
+        row = next(r for r in persisted.json()["items"] if r["id"] == first_row_id)
+        assert row["gst_rate"] == 12.0
+        assert row["raw_gst_rate"] == original["raw_gst_rate"]
+
     def test_patch_qty_triggers_purchase_price_recalc(self, client, extracted_invoice_id, first_row_id):
         # Set known taxable amount first
         client.patch(
@@ -330,6 +345,33 @@ class TestApproveProductRow:
         )
         assert resp.status_code == 422
         assert "sale_price" in resp.json()["detail"]["blocked_fields"]
+
+    @pytest.mark.parametrize(
+        ("gst_rate", "expected_status"),
+        [(None, "missing"), (15.0, "invalid")],
+    )
+    def test_approve_blocked_when_gst_missing_or_invalid(
+        self, client, extracted_invoice_id, first_row_id, gst_rate, expected_status
+    ):
+        client.patch(
+            f"/api/invoices/{extracted_invoice_id}/products/{first_row_id}",
+            json={
+                "brand": "SUPREME",
+                "group_name": "Pipes",
+                "sale_price": 150.0,
+                "raw_quantity": 10.0,
+                "raw_taxable_amount": 1000.0,
+                "unit": "PCS",
+                "gst_rate": gst_rate,
+                "product_name": "PVC Pipe",
+                "hsn_sac": "39172310",
+            },
+        )
+        response = client.post(
+            f"/api/invoices/{extracted_invoice_id}/products/{first_row_id}/approve"
+        )
+        assert response.status_code == 422
+        assert response.json()["detail"]["blocked_fields"]["gst_rate"] == expected_status
 
 
 class TestReopenProductRow:

@@ -90,6 +90,22 @@ $$\text{effective unit purchase price} = \frac{\text{taxable line amount}}{\text
 - IGST 12% $\rightarrow$ GST Rate = 12.0%
 - Never add currency tax amounts to percentages.
 
+### Evidence-Based GST Extraction and Review
+- Extract a GST rate only from explicit line-level tax labels or a clearly identified invoice/HSN tax summary. Do not use a supplier default, an HSN-derived assumed rate, or a universal fallback.
+- For CGST+SGST, add the two explicitly identified percentage rates. For IGST, use its explicitly identified percentage directly.
+- Summary rates may appear without a `%` character when the OCR text identifies the column as a rate (for example `CGST%` or `SGST%`). Do not treat adjacent tax amounts in rupees as rates.
+- Map HSN summary rates to product lines by HSN. If multiple summary entries share an HSN, use taxable amount only when it uniquely identifies the applicable entry. If the mapping is ambiguous, leave GST empty and flag it for review.
+- An invoice-level rate can be applied to product lines only when the summary explicitly identifies one unambiguous applicable rate. Otherwise leave GST empty and flag it as missing or uncertain.
+- Preserve page OCR text, GST evidence, and extracted tax components (CGST/SGST or IGST) in the invoice audit data. Keep the original OCR rate separate from the editable product GST value.
+- On re-extraction, preserve a user's corrected GST value when it differs from the original OCR rate for the same page and line. Do not replace manual corrections with new OCR output.
+- GST remains mandatory for approval and export; the reviewer can correct the editable rate before approving the row.
+
+#### Reference-PDF GST verification
+- `reference/IMG_20261104_0002_NEW.pdf` was exercised through the OCR/API test across all 10 pages and seven supplier entities (59 product rows).
+- The test verified all 59 extracted line rates against the invoice evidence: pages 1–8 and 10 at 18%; page 9 at 5% (CGST 2.5% + SGST 2.5%). Page 9's tax components and evidence are retained in the audit data.
+- This reference PDF does not contain an IGST example. IGST and mixed-rate summary mapping are covered by focused synthetic parser regressions, not by the reference-PDF measurement.
+
+
 ### Strict Manual Entry Enforcement (`AGENTS.md`)
 - `Brand`, `Group`, and `Sale Price` must **never** be auto-generated, guessed, or fabricated.
 - Extracted rows initialize with `brand = None`, `group_name = None`, `sale_price = None`.

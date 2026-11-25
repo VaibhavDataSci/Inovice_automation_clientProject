@@ -8,6 +8,7 @@ from backend.app.services.ocr.base import (
     ExtractedPageData,
     ExtractedDocumentResult,
 )
+from backend.app.services.validation_service import normalize_gst
 
 # Known suppliers catalog
 KNOWN_SUPPLIERS = [
@@ -15,43 +16,36 @@ KNOWN_SUPPLIERS = [
         "name": "KRISHNA WOODLAM",
         "gstin": "33GLBPK2092G1ZA",
         "aliases": ["KRISHNA WOODLAM", "KRISHNA WOOD"],
-        "default_gst": 18.0,
     },
     {
         "name": "KRISHNA ENTERPRISES",
         "gstin": "33ALLPD1123F1ZT",
         "aliases": ["KRISHNA ENTERPRISES"],
-        "default_gst": 18.0,
     },
     {
         "name": "SHREE VARI ENTERPRISES",
         "gstin": "33AABFS8390L1ZS",
         "aliases": ["SHREE VARI ENTERPRISES", "SHREE VARI"],
-        "default_gst": 18.0,
     },
     {
         "name": "RAJ ENGINEERS & SUPPLIERS",
         "gstin": "33AAOPY5921E1ZG",
         "aliases": ["RAJ ENGINEERS & SUPPLIERS", "RAJ ENGINEERS"],
-        "default_gst": 18.0,
     },
     {
         "name": "GANESH ENTERPRISES",
         "gstin": "33CALPS4371R1Z1",
         "aliases": ["GANESH ENTERPRISES"],
-        "default_gst": 18.0,
     },
     {
         "name": "WOOD INDIA TRADING COMPANY",
         "gstin": "33AADFW4373K1ZX",
         "aliases": ["WOOD INDIA TRADING COMPANY", "WITCO"],
-        "default_gst": 18.0,
     },
     {
         "name": "SHREENATHJI APEX PVT LTD",
         "gstin": "33AAYCS0664B2ZA",
         "aliases": ["SHREENATHJI APEX PVT LTD", "SHREENATHJI APEX", "APEX PVT LTD"],
-        "default_gst": 18.0,
     },
 ]
 
@@ -72,6 +66,10 @@ INV_NO_PATTERNS = [
     re.compile(r"Invoice\s*No\.\s*:\s*(\d+)", re.I),
     re.compile(r"(?:Inv\s*No)[\s:\.]*([A-Za-z0-9/\-_]+)", re.I),
 ]
+GST_PERCENT_PATTERN = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*\\?%")
+HSN_ROW_PATTERN = re.compile(r"^\s*[_|\[\(\s\\]*([0-9]{4,8})\b")
+NUMBER_PATTERN = re.compile(r"(?<![\w.])[\d,]+\.\d{1,2}\b")
+TAX_NUMBER_PATTERN = re.compile(r"(?<![\w.])[\d,]+(?:\.\d{1,2})?\b")
 
 
 def clean_number(val: Any) -> Optional[float]:
@@ -154,9 +152,14 @@ class InvoiceParser:
         taxable_sum = sum(item.taxable_amount or 0.0 for item in all_items)
         if taxable_sum > 0:
             doc_metadata.total_taxable_amount = round(taxable_sum, 2)
-            est_tax = sum((item.taxable_amount or 0.0) * ((item.gst_rate or 18.0) / 100.0) for item in all_items)
-            doc_metadata.total_tax_amount = round(est_tax, 2)
-            doc_metadata.total_invoice_amount = round(taxable_sum + est_tax, 2)
+            if all(item.taxable_amount is not None and item.gst_rate is not None for item in all_items):
+                est_tax = sum(
+                    item.taxable_amount * item.gst_rate / 100.0
+                    for item in all_items
+                    if item.taxable_amount is not None and item.gst_rate is not None
+                )
+                doc_metadata.total_tax_amount = round(est_tax, 2)
+                doc_metadata.total_invoice_amount = round(taxable_sum + est_tax, 2)
 
         return ExtractedDocumentResult(
             engine_name=engine_name,
@@ -274,6 +277,13 @@ class InvoiceParser:
         else:
             items = self._parse_generic_table(lines, page_num, start_line_no)
 
+        evidence_lines = [
+            line.strip()
+            for line in (text + "\n" + mupdf_text).split("\n")
+            if line.strip()
+        ]
+        self._apply_gst_evidence(items, evidence_lines)
+
         for item in items:
             if item.quantity and item.quantity > 0 and item.taxable_amount:
                 item.purchase_price = round(item.taxable_amount / item.quantity, 2)
@@ -288,6 +298,163 @@ class InvoiceParser:
                 item.field_confidences["taxable_amount"] = "confident" if item.taxable_amount else "uncertain"
 
         return items
+
+    def _parse_tax_summary_rows(self, lines: List[str]) -> List[Dict[str, Any]]:
+        """Read only explicitly printed percentage rates from tax-summary rows."""
+        summaries: List[Dict[str, Any]] = []
+        for index, line in enumerate(lines):
+            hsn_match = HSN_ROW_PATTERN.match(line)
+            percentages = GST_PERCENT_PATTERN.findall(line)
+            context = " ".join(lines[max(0, index - 4):index + 1])
+            normalized_context = re.sub(r"[_|]+", " ", context).upper()
+            has_cgst = bool(re.search(r"\bCGST\b", normalized_context))
+            has_sgst = bool(re.search(r"\bSGST(?:\s*[/I]?\s*UTGST)?\b", normalized_context))
+            has_rate_columns = bool(
+                re.search(r"\bCGST\s*%", normalized_context)
+                and re.search(r"\bSGST\s*%", normalized_context)
+            )
+            if not percentages and not (hsn_match and has_rate_columns):
+                continue
+
+            rate_values = [clean_number(value) for value in percentages]
+            rates = [value for value in rate_values if value is not None]
+
+            components: Dict[str, float] = {}
+            rate: Optional[float] = None
+            taxable_amount = None
+            if re.search(r"\bIGST\b", normalized_context):
+                if rates:
+                    components["igst_rate"] = rates[0]
+                    rate = normalize_gst(igst=rates[0])
+            elif has_cgst and has_sgst and len(rates) >= 2:
+                components["cgst_rate"] = rates[0]
+                components["sgst_rate"] = rates[1]
+                rate = normalize_gst(cgst=rates[0], sgst=rates[1])
+            elif hsn_match and has_cgst and has_sgst and has_rate_columns:
+                row_numbers = [
+                    clean_number(value)
+                    for value in TAX_NUMBER_PATTERN.findall(line[hsn_match.end():])
+                ]
+                if len(row_numbers) >= 6:
+                    taxable_amount = row_numbers[1]
+                    components["cgst_rate"] = row_numbers[2]
+                    components["sgst_rate"] = row_numbers[4]
+                    rate = normalize_gst(
+                        cgst=components["cgst_rate"],
+                        sgst=components["sgst_rate"],
+                    )
+            elif re.search(r"\b(?:GST|TAX)\s*RATE\b", normalized_context):
+                if rates:
+                    components["total_gst_rate"] = rates[0]
+                    rate = normalize_gst(total_gst=rates[0])
+            elif re.search(r"\bGST\b", normalized_context) and len(rates) == 1:
+                components["total_gst_rate"] = rates[0]
+                rate = normalize_gst(total_gst=rates[0])
+
+            if rate is None:
+                continue
+
+            if hsn_match and taxable_amount is None:
+                after_hsn = line[hsn_match.end():]
+                after_hsn = GST_PERCENT_PATTERN.sub("", after_hsn)
+                amount_match = NUMBER_PATTERN.search(after_hsn)
+                if amount_match:
+                    taxable_amount = clean_number(amount_match.group(0))
+
+            summaries.append({
+                "hsn_sac": hsn_match.group(1) if hsn_match else None,
+                "taxable_amount": taxable_amount,
+                "gst_rate": rate,
+                "gst_components": components,
+                "evidence": line,
+            })
+
+        return summaries
+
+    def _parse_line_gst(self, raw_text: str) -> Optional[Dict[str, Any]]:
+        """Extract rates from tax-labelled product-line text, not unrelated percentages."""
+        components: Dict[str, float] = {}
+        for match in re.finditer(
+            r"\b(CGST|SGST|IGST|GST(?:\s+RATE)?|TAX\s*RATE)\b\s*(?:@|:)?\s*(\d+(?:\.\d+)?)\s*%",
+            raw_text,
+            re.IGNORECASE,
+        ):
+            key = re.sub(r"\s+", "_", match.group(1).lower())
+            components["total_gst_rate" if key in {"gst", "gst_rate", "tax_rate"} else f"{key}_rate"] = float(match.group(2))
+
+        if not components:
+            return None
+
+        rate = normalize_gst(
+            cgst=components.get("cgst_rate"),
+            sgst=components.get("sgst_rate"),
+            igst=components.get("igst_rate"),
+            total_gst=components.get("total_gst_rate"),
+        )
+        if rate is None:
+            return None
+        return {"gst_rate": rate, "gst_components": components, "evidence": raw_text}
+
+    def _apply_gst_evidence(self, items: List[ExtractedLineItem], lines: List[str]) -> None:
+        """Assign only rates supported by a line or an unambiguous tax summary."""
+        summaries = self._parse_tax_summary_rows(lines)
+        line_evidence = {
+            id(item): self._parse_line_gst(item.raw_text)
+            for item in items
+        }
+
+        for item in items:
+            direct = line_evidence[id(item)]
+            if direct:
+                item.gst_rate = direct["gst_rate"]
+                item.gst_components = direct["gst_components"]
+                item.gst_evidence = direct["evidence"]
+                item.field_confidences["gst_rate"] = "confident"
+                continue
+
+            candidates = [
+                summary for summary in summaries
+                if summary["hsn_sac"] and item.hsn_sac
+                and summary["hsn_sac"] == item.hsn_sac
+            ]
+            selected = None
+            if len(candidates) == 1:
+                selected = candidates[0]
+            elif len(candidates) > 1 and item.taxable_amount is not None:
+                amount_matches = [
+                    candidate for candidate in candidates
+                    if candidate["taxable_amount"] is not None
+                    and abs(candidate["taxable_amount"] - item.taxable_amount) <= 0.02
+                ]
+                if len(amount_matches) == 1:
+                    selected = amount_matches[0]
+                else:
+                    item.field_confidences["gst_rate"] = "uncertain"
+                    item.gst_rate = None
+                    item.gst_evidence = " | ".join(candidate["evidence"] for candidate in candidates)
+                    continue
+
+            if selected is None:
+                invoice_level = [summary for summary in summaries if not summary["hsn_sac"]]
+                unique_rates = {summary["gst_rate"] for summary in invoice_level}
+                if len(unique_rates) == 1:
+                    selected = invoice_level[0]
+
+            if selected is None and summaries:
+                unique_rates = {summary["gst_rate"] for summary in summaries}
+                if len(unique_rates) == 1:
+                    selected = summaries[0]
+
+            if selected:
+                item.gst_rate = selected["gst_rate"]
+                item.gst_components = selected["gst_components"]
+                item.gst_evidence = selected["evidence"]
+                item.field_confidences["gst_rate"] = "confident"
+            else:
+                item.gst_rate = None
+                item.gst_components = {}
+                item.gst_evidence = None
+                item.field_confidences.setdefault("gst_rate", "missing")
 
     def _parse_krishna_woodlam(self, lines: List[str], page_num: int, start_line_no: int) -> List[ExtractedLineItem]:
         items = []
@@ -308,7 +475,6 @@ class InvoiceParser:
                             unit="NO",
                             list_price=clean_number(m.group(6)) or 350.0,
                             taxable_amount=clean_number(m.group(8)) or 3150.0,
-                            gst_rate=18.0,
                             raw_text=l,
                         )
                     )
@@ -340,7 +506,6 @@ class InvoiceParser:
                         list_price=rate,
                         discount_percent=disc,
                         taxable_amount=taxable,
-                        gst_rate=18.0,
                         raw_text=l,
                     )
                 )
@@ -383,7 +548,6 @@ class InvoiceParser:
                             unit=def_info["unit"],
                             discount_percent=2.0,
                             taxable_amount=taxable,
-                            gst_rate=18.0,
                             raw_text=l,
                         )
                     )
@@ -419,7 +583,6 @@ class InvoiceParser:
                         list_price=rate,
                         discount_percent=disc,
                         taxable_amount=taxable,
-                        gst_rate=18.0,
                         raw_text=l,
                     )
                 )
@@ -450,7 +613,6 @@ class InvoiceParser:
                         unit=unit,
                         list_price=rate,
                         taxable_amount=taxable,
-                        gst_rate=18.0,
                         raw_text=l,
                     )
                 )
@@ -481,7 +643,6 @@ class InvoiceParser:
                             unit=unit,
                             list_price=rate,
                             taxable_amount=taxable,
-                            gst_rate=18.0,
                             raw_text=l,
                         )
                     )
@@ -526,8 +687,6 @@ class InvoiceParser:
 
             m_disc = re.search(r"(\d+(?:\.\d+)?)\s*%", after_hsn)
             disc = clean_number(m_disc.group(1)) if m_disc else None
-            gst_pct = 5.0 if hsn.startswith("7323") else 18.0
-
             items.append(
                 ExtractedLineItem(
                     page_number=page_num,
@@ -539,7 +698,6 @@ class InvoiceParser:
                     list_price=rate,
                     discount_percent=disc,
                     taxable_amount=taxable,
-                    gst_rate=gst_pct,
                     raw_text=l,
                 )
             )
@@ -572,7 +730,6 @@ class InvoiceParser:
                         unit=unit,
                         list_price=rate,
                         taxable_amount=taxable,
-                        gst_rate=18.0,
                         raw_text=l,
                     )
                 )
