@@ -16,9 +16,24 @@ Record business/technical decisions with date, rationale, alternatives, and appr
 ### Store Details Extraction
 - **Supplier vs. Buyer rule:** Extract the details of the supplier issuing the invoice, NEVER Sri Jain Plywoods & Glasses (our client / buyer).
 - **Unique store deduplication:** One supplier can have multiple products across multiple invoices. Extract store details only once per unique supplier. Multiple invoices from the same supplier must never create duplicate store records.
-- **Deduplication hierarchy:** Primary key = 15-char GSTIN; Secondary key = 10-char PAN (derived or extracted); Tertiary key = normalized business name.
-- **Document Type & No.:** Document Type and Document No. represent invoice type (e.g. "Tax Invoice") and invoice number.
-- **No data fabrication:** Leave unavailable information blank. Never invent phone numbers, emails, or credit limits.
+- **Deduplication hierarchy:** Primary key = 15-char GSTIN; Secondary key = 10-char PAN (derived or extracted); Tertiary check = suspected duplicate flag for human review (no auto-merge).
+- **Explicit PAN Provenance Tracking:**
+  - Extract PAN directly when printed on the invoice (`pan_source = "extracted"`).
+  - Optionally derive PAN from validated GSTIN (`GSTIN[2:12]`), explicitly labeled as `pan_source = "derived_from_gstin"`.
+  - Maintain provenance in data models and UI so extracted and derived values are distinguishable. Never silently treat derived data as directly extracted.
+- **Country Non-Defaulting Rule:**
+  - Do NOT automatically populate "India" merely because the template identifies it as a default.
+  - Follow the original extraction rule: unavailable information remains blank.
+  - If not printed on the invoice, country remains blank during extraction and requires operator manual entry during review.
+- **Multiple Invoice Document References & Operator Selection:**
+  - Maintain all invoice-to-store associations via `StoreInvoiceLink`.
+  - Do NOT automatically overwrite the `Document No.` field with the latest invoice number.
+  - Allow the operator to select the source invoice document reference when preparing the Client Import export.
+- **Duplicate Supplier Identification & Review:**
+  - GSTIN is the primary matching identifier.
+  - PAN is the secondary matching identifier.
+  - Name and address matching identifies *suspected duplicates* requiring human review; never automatically merges uncertain records.
+  - Conflicting GSTINs always require human review.
 - **Mandatory store fields:** Mobile No is marked mandatory in the template (`Mobile No*`). If missing from the physical invoice, it must remain blank in extraction, flagged during review, and entered manually by the operator before approval/export.
 - **Two independent templates:** Product export uses `Product_Master_Data.xlsx` (29 columns); Store export uses `cust.xlsx` (18 columns, sheet `Client Import`). Both original templates remain unchanged.
 - **Independent workflows:** Product and Store extraction have completely independent review, approval, and Excel export workflows.
@@ -33,25 +48,21 @@ Record business/technical decisions with date, rationale, alternatives, and appr
 - **Frontend Architecture: React + Vite + Tailwind CSS**
   - Date: 2026-11-13
   - Decision: Build the client user interface using React 19, Vite, TypeScript, and Tailwind CSS. Vite dev server proxies `/api` to the FastAPI backend.
-  - Rationale: High performance, fast HMR, rich ecosystem, easy integration with PDF.js for side-by-side invoice preview.
   - Status: Approved & Implemented.
 
 - **Backend Architecture: Python FastAPI + Pydantic + SQLAlchemy 2.0**
   - Date: 2026-11-13
   - Decision: Build the REST API using Python FastAPI with lifespan management and Pydantic validation.
-  - Rationale: Native compatibility with Python PDF (`pymupdf`) and Excel (`openpyxl`) toolchains; robust async handling and automatic OpenAPI documentation.
   - Status: Approved & Implemented.
 
 - **Database Engine: SQLite (Local) with PostgreSQL Compatibility**
   - Date: 2026-11-13
   - Decision: Use SQLite for local development and initial client demo (`data/app.db`), keeping models and data types fully standard and compatible with PostgreSQL for cloud deployment.
-  - Rationale: Zero configuration, zero infrastructure cost, ACID durability, lightweight.
   - Status: Approved & Implemented.
 
 - **Storage Architecture: Local Persistent Storage with Cloud Abstraction**
   - Date: 2026-11-13
   - Decision: Implement an abstract `StorageService` interface with `LocalStorageService` saving files in `data/storage/pdfs` and `data/storage/exports`.
-  - Rationale: Ensures local persistence during development/demonstrations while enabling seamless future migration to AWS S3, Google Cloud Storage, or Azure Blob without changing business logic.
   - Status: Approved & Implemented.
 
 - **OCR Strategy: Free and Open-Source Engines Only (Phase 3 Integration)**
@@ -63,13 +74,11 @@ Record business/technical decisions with date, rationale, alternatives, and appr
 - **Duplicate Detection & Integrity Strategy (Phase 2):**
   - Date: 2026-11-13
   - Decision: Calculate SHA-256 binary hash on uploaded files. If an existing identical hash is detected, issue a warning to the user with the existing invoice details instead of silently overwriting. Allow user to either skip or explicitly upload a duplicate copy.
-  - Rationale: Prevents accidental re-processing while preserving full audit traceability.
   - Status: Implemented.
 
 - **PDF Validation Strategy (Phase 2):**
   - Date: 2026-11-13
   - Decision: Validate `%PDF-` binary magic bytes and use PyMuPDF (`pymupdf`) for structural parsing, encryption detection, and page count verification.
-  - Rationale: Protects against masquerading files, corrupt data, or password-protected invoices early before queuing.
   - Status: Implemented.
 
 - **Authoritative Template Schema:**
@@ -155,32 +164,34 @@ Record business/technical decisions with date, rationale, alternatives, and appr
 
 ---
 
-### Approved Store Details Module Decisions (New)
+### Approved Store Details Module Decisions (Phase 1 Finalisation)
 
 - **Authoritative Store Export Template: `reference/cust.xlsx` (`Client Import`, 18 columns)**
   - Date: 2026-11-25
   - Decision: The Store Details export must directly clone `reference/cust.xlsx`, verifying the sheet name is strictly `Client Import` and contains exactly the 18 specified columns (A through R).
-  - Rationale: Downstream ERP party/vendor import requires this exact template schema.
   - Status: Approved & Documented.
 
-- **Unique Store Resolution & Cross-Invoice Deduplication Strategy:**
+- **Dual-Model Relationship: `Store` and `StoreInvoiceLink`**
   - Date: 2026-11-25
-  - Decision: Store records must be stored in a dedicated `stores` table with unique resolution. The system checks: (1) `gstin`, (2) `pan_no`, (3) normalized legal name. If a match is found, the invoice is linked to the existing store; no duplicate store record is created.
-  - Rationale: Sri Jain Plywoods & Glasses receives repeat invoices from regular suppliers. Duplicate store entries would corrupt party ledgers in accounting software.
+  - Decision: Establish a separate junction/link entity `StoreInvoiceLink` between `Store` and `Invoice`. When multiple invoices from the same supplier are uploaded, each invoice is linked to the single store without overwriting previous invoice document references.
   - Status: Approved & Documented.
 
-- **Supplier vs. Buyer Identification Policy:**
+- **Operator Selection of Invoice Document Reference for Export:**
   - Date: 2026-11-25
-  - Decision: Buyer details (`SRI JAIN PLYWOODS & GLASSES`, GSTIN `33AAEFJ6707B1ZU`) must be strictly excluded from store extraction. Only the issuing supplier details are extracted.
+  - Decision: Because `cust.xlsx` has single columns for `Document Type` (Col L) and `Document No.` (Col M), when an operator exports a store that has multiple linked invoices, the export interface allows the operator to select which source invoice reference is outputted (defaulting to the primary linked invoice).
   - Status: Approved & Documented.
 
-- **Mandatory Mobile Number Manual Completion Policy:**
+- **Explicit PAN Provenance Tracking:**
   - Date: 2026-11-25
-  - Decision: Column I (`Mobile No*`) is marked mandatory in `cust.xlsx`. If the supplier's printed invoice does not contain a mobile number, the extraction engine must leave it blank (`None`). During review, the operator must manually enter a valid 10-digit mobile number before the store can be approved and exported.
-  - Rationale: Adheres strictly to the core principle: never fabricate invoice data.
+  - Decision: Add `pan_source` enum/string (`"extracted"` | `"derived_from_gstin"` | `"manual"` | `"none"`). If PAN is not printed on the invoice, the system can derive it from `GSTIN[2:12]` but must flag it as `derived_from_gstin`. Never silently treat derived data as directly extracted.
   - Status: Approved & Documented.
 
-- **Independent Store Approval & Export Lifecycle:**
+- **Country Non-Defaulting Policy:**
   - Date: 2026-11-25
-  - Decision: Store records have an independent approval lifecycle (`pending`, `approved`) and an independent export dashboard producing `cust.xlsx` workbooks. Approving/exporting stores does not block or require approving/exporting product items.
+  - Decision: Country will not be defaulted to "India" during extraction. If absent from the invoice, it remains `None` and is highlighted as a mandatory field requiring operator confirmation before approval.
+  - Status: Approved & Documented.
+
+- **Suspected Duplicate Matching & Review Policy:**
+  - Date: 2026-11-25
+  - Decision: GSTIN is the sole automatic primary key match. PAN is secondary. High similarity on name/address triggers a `suspected_duplicate` status, requiring explicit operator review to merge or keep separate. Conflicting GSTINs always require human review.
   - Status: Approved & Documented.

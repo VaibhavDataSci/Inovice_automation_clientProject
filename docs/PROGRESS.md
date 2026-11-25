@@ -4,10 +4,10 @@ The coding agent must update this file at the end of every work session. Do not 
 
 ## Current status
 - **Active Module**: Store Details Extraction Module (Track 2)
-- **Current Phase**: Phase 0 — Repository Audit & Architecture Understanding (**COMPLETED**)
+- **Current Phase**: Phase 1 — Requirements and Documentation Finalisation (**COMPLETED**)
 - **Baseline Status**:
   - **Track 1 (Product Details Extraction)**: Fully operational. 103 backend automated tests passing (100% green). Frontend production build passes. 29-column `Item Import` Excel export active.
-  - **Track 2 (Store Details Extraction)**: Phase 0 completed. Repository audited, `reference/cust.xlsx` (18 columns, `Client Import`) verified, documentation aligned across all docs, dual-track architecture established. Ready for Phase 1 (Requirements and Documentation Finalisation) approval.
+  - **Track 2 (Store Details Extraction)**: Phase 1 completed. All 10 technical and data specifications finalized in repository documentation. User clarifications on PAN provenance, country non-defaulting, multi-invoice selection, and duplicate review integrated. Ready for Phase 2 (Store Extraction OCR Prototype) approval.
 - **Last updated**: 2026-11-25
 
 ---
@@ -31,11 +31,12 @@ The coding agent must update this file at the end of every work session. Do not 
 ### Track 2: Store Details Extraction (New Module)
 - Extract details of the **supplier issuing the invoice**, NOT Sri Jain Plywoods & Glasses (buyer).
 - Extract available supplier details: Full Name, Address, City, State, Country, PIN, Email ID, Phone No, Mobile No, PAN, GSTIN, Document Type, Document No.
-- **Unique Store Identification**: One supplier can have multiple products across multiple invoices. Extract store details once per unique supplier. Deduplicate using GSTIN (primary), PAN (secondary), and normalized name (tertiary).
-- Multiple invoices from the same supplier must **never** create duplicate store records.
-- Document Type and Document No. represent invoice type (e.g. "Tax Invoice") and invoice number.
+- **Explicit PAN Provenance**: Extract directly when printed (`extracted`); optionally derive from validated GSTIN (`derived_from_gstin`). Maintain provenance so extracted and derived values are distinguishable.
+- **Country Non-Defaulting**: Unavailable country remains blank; never auto-populate "India" based on template default.
+- **Multiple Invoice Document References**: Link all invoices to the store; do not auto-overwrite Document No; allow operator to select source invoice for export.
+- **Duplicate Supplier Identification**: GSTIN is primary; PAN is secondary; name/address similarity flags *suspected duplicate* for human review (never auto-merge). Conflicting GSTINs always require human review.
 - **Zero Fabrication**: Leave unavailable information blank. Never invent phone numbers, dates of birth, or credit limits.
-- Mandatory fields in template: `Full Name*`, `Address*`, `State*`, `Country*`, `Mobile No*`. If Mobile No is absent from the invoice, operator manually enters it during review.
+- Mandatory fields in template: `Full Name*`, `Address*`, `State*`, `Country*`, `Mobile No*`. Operator enters missing mandatory fields during review before approval.
 - Independent review, approval, and Excel export workflows.
 - Exact 18-column supplied Excel template (`reference/cust.xlsx`, sheet `Client Import`).
 
@@ -54,7 +55,7 @@ The coding agent must update this file at the end of every work session. Do not 
 
 ### Track 2: Store Details Extraction (In Progress)
 - [x] Phase 0 — Repository audit & architecture understanding
-- [ ] Phase 1 — Requirements and documentation finalisation
+- [x] Phase 1 — Requirements and documentation finalisation
 - [ ] Phase 2 — Store extraction OCR prototype
 - [ ] Phase 3 — Integration into the existing application
 - [ ] Phase 4 — Store review and validation workflow
@@ -65,44 +66,39 @@ The coding agent must update this file at the end of every work session. Do not 
 
 ## Session log
 
-### Phase 0: Store Details Extraction Audit & Architecture Alignment (2026-11-25)
-- **Repository Audit & Reference Verification**:
-  - Inspected `reference/cust.xlsx` using openpyxl: Confirmed sheet name `Client Import`, exactly 18 columns (A through R), row 1 height 47.25 pt, exact headers with constraints and line breaks.
-  - Inspected `reference/Product_Master_Data.xlsx`: Confirmed sheet name `Item Import`, 29 columns (A through AC), 992 sample rows to exclude.
-  - Inspected `reference/IMG_20261104_0002_NEW.pdf`: Confirmed 10 pages containing scanned tax invoices across 7 distinct supplier entities.
-- **Documentation Alignment**:
-  - Updated `AGENTS.md`: Established permanent operating instructions covering dual-track workflows, supplier vs. buyer distinction, unique store resolution, zero data fabrication, and independent Excel exports.
-  - Updated `docs/PROJECT.md`: Documented the unified platform architecture supporting both Product Master Data and Store Master Data tracks.
-  - Updated `docs/BUSINESS_REQUIREMENTS.md`: Formulated detailed business requirements for Store extraction, cross-invoice deduplication, and template adherence.
-  - Updated `docs/TECHNICAL_ARCHITECTURE.md`: Designed the Store database model, deduplication resolution service, REST endpoints, and UI extension architecture.
-  - Updated `docs/EXTRACTION_RULES.md`: Established supplier vs. buyer identification rules, regex heuristics for 18 store fields, state code mapping, PAN derivation (`GSTIN[2:12]`), and reference supplier ground truth.
-  - Updated `docs/EXCEL_MAPPING.md`: Created complete 18-column mapping table for `cust.xlsx` (`Client Import`) alongside the existing 29-column table.
-  - Updated `docs/IMPLEMENTATION_PLAN.md`: Formulated the 7-phase methodology (Phases 0 through 6) with explicit quality gates.
-  - Updated `docs/DECISIONS.md`: Logged all confirmed architectural and business decisions for the Store module.
-  - Updated `docs/TEST_PLAN.md`: Expanded test strategy to include store unit, deduplication, review, and 18-column export verification.
+### Phase 1: Requirements and Documentation Finalisation (2026-11-25)
+- **10 Core Specifications Finalized**:
+  1. *Database Models*: `Store`, `StoreInvoiceLink`, `StoreExportBatch`, `StoreExportItem` with foreign keys, indexes, and concurrency timestamps.
+  2. *Pydantic Schemas*: `ExtractedStoreData`, `StoreResponse`, `StoreUpdate`, `StoreReviewSummary`, `StoreExportPreviewResponse`, `StoreExportGenerateRequest`.
+  3. *REST API Contracts*: Fully specified endpoints for store retrieval, review, manual edits, approval, duplicate resolution, and Excel export.
+  4. *Store Extraction DTO*: `ExtractedStoreData` designed with explicit provenance tracking (`pan_source`: `extracted` vs `derived_from_gstin`).
+  5. *Store & Invoice Association*: Junction entity `StoreInvoiceLink` preserving all linked invoices without overwriting `document_no`.
+  6. *Duplicate Resolution Logic*: GSTIN primary, PAN secondary. Name/address similarity flags `suspected_duplicate` for human review (zero auto-merge). Conflicting GSTINs require human confirmation.
+  7. *Independent Statuses*: Decoupled lifecycles (`pending`, `needs_review`, `approved`) between Product and Store tracks.
+  8. *Approval Lifecycle*: 5 mandatory fields (`Full Name*`, `Address*`, `State*`, `Country*`, `Mobile No*`) strictly gated before approval.
+  9. *Exact Excel Mapping*: Authoritative 18-column mapping table for `cust.xlsx` (`Client Import`) with exact cell types.
+  10. *Store Export Architecture*: `StoreExcelExporter` template cloner, operator invoice selection, and export batch history.
+- **Clarification Compliance**:
+  - PAN: Directly extracted when printed; derived from `GSTIN[2:12]` tagged with `pan_source = "derived_from_gstin"`.
+  - Country: Left blank when not printed on invoice (non-defaulting policy).
+  - Multi-invoice doc no: Preserved internally; operator selects which invoice reference to export.
+  - Suspected duplicates: Flagged for operator review; no automatic merges.
 - **Zero Production Code Changes**:
-  - No changes made to production application code or database schemas in Phase 0.
+  - Documentation and architecture updated; no production code modified.
 - **Verification**:
-  - Existing test suite executed: 103 backend automated tests passing (0 failures).
+  - Automated test suite: 103 backend automated tests passing (100% green).
   - Frontend production build: `npm run build` completed with 0 errors.
 
 ---
 
-### Evidence-Based GST Extraction and Editable Review (2026-11-18)
-- Replaced implicit supplier/HSN GST defaults with evidence-based parsing of explicitly labeled line rates and invoice/HSN tax summaries. CGST+SGST rates are combined; IGST rates are used directly; ambiguous or unsupported rates remain empty and are flagged for review.
-- Added summary-to-line mapping by HSN and, where needed, a uniquely matching taxable amount. Preserved OCR page text, tax components, and GST evidence in invoice audit data.
-- Made GST editable as a decimal text field in the review workspace. Verified a manual correction is persisted and survives OCR retry without changing the saved original OCR rate.
-- Approval continues to block missing or invalid GST. Export uses the corrected row rate; the 29-column workbook mapping and ordering were not changed.
-- Reference verification: the 10-page PDF spans seven supplier entities and 59 product rows. The regression verified 59/59 line-item GST rates against the reference evidence: 18% on pages 1–8 and 10; 5% (CGST 2.5% + SGST 2.5%) on page 9.
-- Validation:
-  - `./.venv/bin/pytest -q tests/test_extraction.py::test_extract_invoice_api_idempotency_and_integrity` — **1 passed** in 51.73s.
-  - `./.venv/bin/pytest -q` — **103 passed, 12 warnings** in 54.30s.
-  - `cd frontend && npm run build` — **passed**, TypeScript and Vite production build (1.35s).
+### Phase 0: Store Details Extraction Audit & Architecture Alignment (2026-11-25)
+- Inspected `reference/cust.xlsx`: Verified sheet `Client Import`, exactly 18 columns, formatting, and constraints.
+- Inspected `reference/Product_Master_Data.xlsx`: Verified sheet `Item Import`, 29 columns.
+- Inspected `reference/IMG_20261104_0002_NEW.pdf`: Verified 10 pages across 7 distinct suppliers.
+- Aligned repository documentation to establish dual-track architecture as source of truth.
 
 ---
 
-### Phase 6 — End-to-End Hardening & Deployment Verification (2026-11-13)
-- Type Field (Col A) bug fix and optimistic concurrency control implemented.
-- Full E2E test suite added (`tests/test_end_to_end.py`).
-- Backup/restore utility created (`scripts/backup_restore.py`).
-- 93 automated tests passing.
+### Evidence-Based GST Extraction and Editable Review (2026-11-18)
+- Replaced implicit supplier/HSN GST defaults with evidence-based parsing of line rates and summaries.
+- Verified 59/59 line-item rates across 10 pages. 103 backend automated tests passing.

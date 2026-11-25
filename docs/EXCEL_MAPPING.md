@@ -63,16 +63,16 @@ This document defines the field-level transformation contracts for the two indep
 | 1 | **Col A** | `Full Name* \n(Max. 50 Chars)` | `store.full_name` | String truncated to max 50 chars | Extracted legal/trade name of supplier | **Yes** |
 | 2 | **Col B** | `Address*\n(Max. 200 Chars)` | `store.address` | String truncated to max 200 chars | Extracted supplier physical address | **Yes** |
 | 3 | **Col C** | `City\n(Max. 50 Chars)` | `store.city` | String max 50 chars; `None` if absent | Extracted city name or parsed from address | Optional |
-| 4 | **Col D** | `State*\n(Max. 50 Chars)` | `store.state` | String max 50 chars | Mapped from GSTIN state code (e.g. `33` $\rightarrow$ `Tamil Nadu`) or address | **Yes** |
-| 5 | **Col E** | `Country*\n(Max. 50 Chars)` | `store.country` | String max 50 chars | Default `"India"` for domestic GSTIN suppliers | **Yes** |
+| 4 | **Col D** | `State*\n(Max. 50 Chars)` | `store.state` | String max 50 chars | Extracted or mapped from GSTIN state code (e.g. `33` $\rightarrow$ `Tamil Nadu`) | **Yes** |
+| 5 | **Col E** | `Country*\n(Max. 50 Chars)` | `store.country` | String max 50 chars | **Non-Defaulting Rule**: Leave blank (`None`) if not printed on invoice. Operator enters during review before approval. | **Yes** |
 | 6 | **Col F** | `PIN\n(Max. 6 Chars)\n(Numeric)` | `store.pin` | String max 6 numeric digits; `None` if absent | Extracted 6-digit postal PIN from address | Optional |
 | 7 | **Col G** | `Email ID\n(Max. 50 Chars)` | `store.email_id` | String max 50 chars; `None` if absent | Extracted email address regex; blank if missing | Optional |
 | 8 | **Col H** | `Phone No\n(Max. 12 Chars)\n(Numeric)` | `store.phone_no` | String max 12 numeric digits; `None` if absent | Extracted landline/telephone number; blank if missing | Optional |
 | 9 | **Col I** | `Mobile No*\n(Max. 10 Chars)\n(Numeric)` | `store.mobile_no` | String max 10 numeric digits | Extracted mobile number. If missing from invoice, **operator enters during review** | **Yes** |
-| 10 | **Col J** | `PAN No.\n(Max. 10 Chars)\n` | `store.pan_no` | String max 10 alphanumeric chars | Derived directly from `GSTIN[2:12]` or extracted; `None` if absent | Optional |
+| 10 | **Col J** | `PAN No.\n(Max. 10 Chars)\n` | `store.pan_no` | String max 10 alphanumeric chars | Extracted directly or derived from `GSTIN[2:12]` (provenance explicitly tracked) | Optional |
 | 11 | **Col K** | `GSTIN\n(Max. 15 Chars)\n` | `store.gstin` | String max 15 alphanumeric chars | Extracted 15-char supplier GSTIN regex | Optional |
-| 12 | **Col L** | `Document Type\n(Max. 50 Chars)` | `store.document_type` | String max 50 chars (e.g. `"Tax Invoice"`) | Represents invoice document type | Optional |
-| 13 | **Col M** | `Document No.\n(Max. 20 Chars)` | `store.document_no` | String max 20 chars | Represents invoice number | Optional |
+| 12 | **Col L** | `Document Type\n(Max. 50 Chars)` | `selected_doc_type` | String max 50 chars (e.g. `"Tax Invoice"`) | Represents selected source invoice document type | Optional |
+| 13 | **Col M** | `Document No.\n(Max. 20 Chars)` | `selected_doc_no` | String max 20 chars | Represents selected source invoice number (operator can select among linked invoices) | Optional |
 | 14 | **Col N** | `Date of Birth\n(dd/mm/yyyy)` | `store.dob` | Date formatted string or `None` | Leave blank for commercial supplier entities | Optional |
 | 15 | **Col O** | `Anniversary Date\n(dd/mm/yyyy)` | `store.anniversary_date` | Date formatted string or `None` | Leave blank for commercial supplier entities | Optional |
 | 16 | **Col P** | `Opening Balance\n(Max. 10 Chars)\n(Numeric)` | `store.opening_balance` | Float / Numeric cell; `None` if absent | Leave blank unless manually entered | Optional |

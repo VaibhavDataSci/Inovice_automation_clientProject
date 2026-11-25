@@ -2,7 +2,7 @@
 
 ## 1. General Principles
 - **Layout Robustness**: Supplier invoice layouts vary widely across suppliers. Use text labels, layout structure, and document zones rather than hard-coded coordinates.
-- **Traceability**: Retain raw OCR text, confidence scores, and page provenance for all extracted data.
+- **Traceability**: Retain raw OCR text, confidence scores, field-level provenance, and page provenance for all extracted data.
 - **Evidence-Based Extraction**: Never guess, invent, or default unverified data. Missing fields remain blank and are flagged for human review.
 
 ---
@@ -40,7 +40,7 @@ $$\text{effective unit purchase price} = \frac{\text{taxable line amount}}{\text
   - **Rule**: Sri Jain Plywoods & Glasses details must **NEVER** be extracted as the store or supplier.
   - Exclude any address, GSTIN, PAN, or contact information belonging to the client entity.
 
-### Field-Level Extraction Heuristics for Store Details
+### Field-Level Extraction Heuristics & Provenance
 
 1. **Full Name (Max 50 Chars)**:
    - Extract from the invoice header, top logo/title area, or consignor block.
@@ -50,36 +50,33 @@ $$\text{effective unit purchase price} = \frac{\text{taxable line amount}}{\text
    - Strip phone numbers, emails, and GSTIN strings from the address text. Truncate to 200 chars.
 3. **City (Max 50 Chars)**:
    - Parse city name from the address block (e.g., `Chennai`, `Thiruvallur`).
-   - If not directly segmented, extract via PIN code directory or trailing city pattern.
+   - Leave blank (`None`) if absent.
 4. **State (Max 50 Chars)**:
    - Standard Indian GST state code mapping: First 2 digits of the 15-digit GSTIN represent the state:
-     - `33` $\rightarrow$ `Tamil Nadu`
-     - `29` $\rightarrow$ `Karnataka`
-     - `32` $\rightarrow$ `Kerala`
-     - `37` $\rightarrow$ `Andhra Pradesh`
-     - `36` $\rightarrow$ `Telangana`
-     - `27` $\rightarrow$ `Maharashtra`
+     - `33` $\rightarrow$ `Tamil Nadu`, `29` $\rightarrow$ `Karnataka`, `32` $\rightarrow$ `Kerala`, `37` $\rightarrow$ `Andhra Pradesh`, `36` $\rightarrow$ `Telangana`, `27` $\rightarrow$ `Maharashtra`.
    - If GSTIN is absent, extract state name from the address line.
 5. **Country (Max 50 Chars)**:
-   - Default to `"India"` for domestic tax invoices bearing Indian GSTIN or Indian addresses.
+   - **Non-Defaulting Rule**: Do NOT automatically populate "India". Extract only if explicitly printed on the invoice (e.g. "India").
+   - If not explicitly printed, leave blank (`None`). Operator must confirm or complete it during review before export.
 6. **PIN Code (Max 6 Chars, Numeric)**:
    - Extract 6-digit numeric pattern `\b[1-9][0-9]{5}\b` located adjacent to city/state in supplier header.
+   - Leave blank (`None`) if absent.
 7. **Email ID (Max 50 Chars)**:
    - Extract email address matching `\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b`.
    - Leave blank (`None`) if absent.
 8. **Phone No (Max 12 Chars, Numeric)**:
    - Extract landline telephone numbers labeled `Ph:`, `Tel:`, `Phone:`, `Landline:`.
-   - Format: Numeric digits only (max 12 digits, strip hyphens, spaces, and leading `+91`).
+   - Format: Numeric digits only (max 12 digits, strip hyphens, spaces, leading zeros/country code).
    - Leave blank (`None`) if absent.
 9. **Mobile No (Max 10 Chars, Numeric)**:
    - Extract 10-digit mobile number labeled `Mob:`, `Cell:`, `Mobile:` starting with digits 6–9: `\b[6-9][0-9]{9}\b`.
-   - Format: Exactly 10 numeric digits.
-   - **Crucial Rule**: If missing from the invoice, leave blank (`None`) in extraction and flag as pending during review. The operator must manually enter it before approval/export. **NEVER fabricate a phone number.**
-10. **PAN No. (Max 10 Chars)**:
-    - In India, a business entity's 10-character PAN is embedded inside its 15-character GSTIN:
-      $$\text{PAN} = \text{GSTIN}[2:12]$$
-      (e.g., GSTIN `33ALLPD1123F1ZT` $\rightarrow$ PAN `ALLPD1123F`).
-    - If GSTIN is present, automatically derive PAN; otherwise extract from explicit `PAN:` label.
+   - **No Fabrication**: If missing from the physical invoice, leave blank (`None`) in extraction and flag for operator review.
+10. **PAN No. (Max 10 Chars) & Provenance Tracking**:
+    - **Rule 1 — Direct Extraction**: If explicitly printed on the invoice (e.g. `PAN: ALLPD1123F`), extract directly and tag provenance:
+      $$\text{pan\_source} = \text{"extracted"}$$
+    - **Rule 2 — Derived from GSTIN**: If not printed, derive from characters 3–12 of a validated 15-character GSTIN (`GSTIN[2:12]`) and tag provenance:
+      $$\text{pan\_source} = \text{"derived_from_gstin"}$$
+    - **Rule 3 — Provenance Preservation**: The application database and API must explicitly record and display whether the PAN was directly extracted or derived. Never silently treat derived data as directly extracted information.
 11. **GSTIN (Max 15 Chars)**:
     - Extract 15-character alphanumeric regex `[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}[Zz][0-9A-Z]{1}` associated with the supplier header (excluding the buyer's GSTIN `33AAEFJ6707B1ZU`).
 12. **Document Type (Max 50 Chars)**:
@@ -95,44 +92,68 @@ $$\text{effective unit purchase price} = \frac{\text{taxable line amount}}{\text
 
 ## 4. Ground Truth Reference Supplier Entities (from `IMG_20261104_0002_NEW.pdf`)
 
-| Supplier Entity | GSTIN | Derived PAN | State | City & Address | Document Type | Document No |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Krishna Woodlam** (Pages 1 & 2) | `33GLBPK2092G1ZA` | `GLBPK2092G` | Tamil Nadu | Choolai, Chennai (No 53 T.K. Mudali Street, PIN: 600112) | Tax Invoice | `002` |
-| **Krishna Enterprises** (Page 3) | `33ALLPD1123F1ZT` | `ALLPD1123F` | Tamil Nadu | Park Town, Chennai (11, Venkatachala Mudali Street, PIN: 600003) | Tax Invoice | `3/26-27` |
-| **Shree Vari Enterprises** (Page 4) | `33AABFS8390L1ZS` | `AABFS8390L` | Tamil Nadu | Thiruvallur (New No. 82, Old No. 36 Sathyamoorthy Street, PIN: 602001) | Tax Invoice | `31` |
-| **Raj Engineers & Suppliers** (Page 5) | `33AAOPY5921E1ZG` | `AAOPY5921E` | Tamil Nadu | Broadway, Chennai (Old No:198/2, New No:60 Broadway, PIN: 600108) | Tax Invoice | `012` |
-| **Ganesh Enterprises** (Page 6) | `33CALPS4371R1Z1` | `CALPS4371R` | Tamil Nadu | Chennai | Tax Invoice | `019` |
-| **Wood India Trading Company** (Page 7) | `33AADFW4373K1ZX` | `AADFW4373K` | Tamil Nadu | Grandlyon, Chennai (Maharaja Nagar, PIN: 600052) | Tax Invoice | `WITCO/008/26-27` |
-| **Shreenathji Apex Pvt Ltd** (Pages 8, 9, 10) | `33AAYCS0664B2ZA` | `AAYCS0664B` | Tamil Nadu | Choolai, Chennai (Old No-5, New No-9 Arani Muthu Mudali Street, PIN: 600112) | Tax Invoice | `43/26-27`, `44/26-27`, `45/26-27` |
+| Supplier Entity | GSTIN | Printed PAN? | Derived PAN | State | City & Address | Document Type | Document No |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Krishna Woodlam** (Pages 1 & 2) | `33GLBPK2092G1ZA` | No | `GLBPK2092G` (derived) | Tamil Nadu | Choolai, Chennai (No 53 T.K. Mudali Street, PIN: 600112) | Tax Invoice | `002` |
+| **Krishna Enterprises** (Page 3) | `33ALLPD1123F1ZT` | No | `ALLPD1123F` (derived) | Tamil Nadu | Park Town, Chennai (11, Venkatachala Mudali Street, PIN: 600003) | Tax Invoice | `3/26-27` |
+| **Shree Vari Enterprises** (Page 4) | `33AABFS8390L1ZS` | No | `AABFS8390L` (derived) | Tamil Nadu | Thiruvallur (New No. 82, Old No. 36 Sathyamoorthy Street, PIN: 602001) | Tax Invoice | `31` |
+| **Raj Engineers & Suppliers** (Page 5) | `33AAOPY5921E1ZG` | No | `AAOPY5921E` (derived) | Tamil Nadu | Broadway, Chennai (Old No:198/2, New No:60 Broadway, PIN: 600108) | Tax Invoice | `012` |
+| **Ganesh Enterprises** (Page 6) | `33CALPS4371R1Z1` | No | `CALPS4371R` (derived) | Tamil Nadu | Chennai | Tax Invoice | `019` |
+| **Wood India Trading Company** (Page 7) | `33AADFW4373K1ZX` | No | `AADFW4373K` (derived) | Tamil Nadu | Grandlyon, Chennai (Maharaja Nagar, PIN: 600052) | Tax Invoice | `WITCO/008/26-27` |
+| **Shreenathji Apex Pvt Ltd** (Pages 8, 9, 10) | `33AAYCS0664B2ZA` | No | `AAYCS0664B` (derived) | Tamil Nadu | Choolai, Chennai (Old No-5, New No-9 Arani Muthu Mudali Street, PIN: 600112) | Tax Invoice | `43/26-27`, `44/26-27`, `45/26-27` |
 
 ---
 
-## 5. Unique Store Deduplication & Entity Resolution Logic
+## 5. Unique Store Resolution & Duplicate Review Logic
 
 ```
 Incoming Supplier Invoice
          │
          ▼
-Extract Supplier GSTIN, PAN, Name
+Extract Supplier GSTIN, PAN, Name, Address
          │
-         ▼
-Does Store exist with this GSTIN? ─── YES ───► Link Invoice to existing Store (No Duplicate)
-         │ NO
-         ▼
-Does Store exist with this PAN?   ─── YES ───► Link Invoice to existing Store (No Duplicate)
-         │ NO
-         ▼
-Does Store match Normalized Name? ─── YES ───► Link Invoice to existing Store (No Duplicate)
-         │ NO
+         ├─────────────────────────────────────────┐
+         │ 1. Definite Match: GSTIN                │
+         ▼                                         ▼
+GSTIN matches existing Store?              Existing GSTIN?
+   ├── YES ──► Associate invoice to Store    (Link invoice, DO NOT auto-overwrite Doc No)
+   └── NO
+         │
+         ├─────────────────────────────────────────┐
+         │ 2. Secondary Match: PAN                 │
+         ▼                                         ▼
+PAN matches existing Store? (GSTIN missing/same)
+   ├── YES ──► Associate invoice to Store
+   └── NO
+         │
+         ├─────────────────────────────────────────┐
+         │ 3. Suspected Match: Name / Address      │
+         ▼                                         ▼
+Similar Name & Address? (Missing GSTIN)
+   ├── YES ──► FLAG as "Suspected Duplicate" (HUMAN REVIEW REQUIRED - NO AUTO-MERGE)
+   └── NO
+         │
+         ├─────────────────────────────────────────┐
+         │ 4. Conflicting GSTINs Check             │
+         ▼                                         ▼
+Same Name but Conflicting GSTINs?
+   ├── YES ──► FLAG as "Conflicting GSTINs" (MANDATORY HUMAN REVIEW)
+   └── NO
+         │
          ▼
 Create NEW Store Entity Record
 ```
 
-### Deduplication Rules:
-1. **Per-Invoice Deduplication**: Regardless of how many product line items appear on an invoice (e.g. 19 line items on Page 5 for Raj Engineers & Suppliers), exactly **one** store record is identified.
-2. **Multi-Page Invoice Deduplication**: When an invoice spans multiple pages (e.g. Pages 1 & 2 for Krishna Woodlam), the supplier is extracted once.
-3. **Multi-Invoice Deduplication**: When multiple invoices from the same supplier are uploaded (e.g. Pages 8, 9, 10 for Shreenathji Apex Pvt Ltd), they resolve to the **same single Store profile**.
-4. **Resolution Hierarchy**:
-   - GSTIN (15 chars) is the authoritative primary deduplication key.
-   - If GSTIN is absent, PAN (10 chars) is used.
-   - If both are absent, normalized legal name (stripped of punctuation, spaces, and case) is used.
+### Exact Resolution Policies:
+1. **Definite Matches**:
+   - Matching GSTIN: Invoices definitely belong to the same store. Link invoice to the store.
+   - Matching PAN (with missing or matching GSTIN): Link invoice to the store.
+2. **Preservation of Document References**:
+   - Linking an invoice to an existing store **does not overwrite** `store.document_no` or `store.document_type`.
+   - The link is recorded in `StoreInvoiceLink` (storing `invoice_id`, `invoice_number`, `invoice_date`, `document_type`).
+   - The operator selects which source invoice document reference to export into `cust.xlsx`.
+3. **Suspected Matches Require Human Review**:
+   - Name and address similarity creates a "Suspected Duplicate" flag.
+   - The system **never merges uncertain records automatically**. The operator is prompted during review: *"Merge with existing store [Name] or keep as separate supplier?"*
+4. **Conflicting GSTINs Require Human Review**:
+   - If two invoices have identical business names but different GSTINs (e.g. distinct branch offices or state entities), the system must **never merge** them automatically. It flags them for explicit operator confirmation.

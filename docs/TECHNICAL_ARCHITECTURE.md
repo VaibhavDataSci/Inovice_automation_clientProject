@@ -1,6 +1,6 @@
 # Technical Architecture — Unified Platform (Product & Store Details)
 
-## System Overview
+## 1. System Overview
 The application is a unified web system supporting two independent business workflows over a shared document ingestion, storage, and OCR engine.
 
 ```mermaid
@@ -24,128 +24,360 @@ graph TD
 
 ---
 
-## Shared Foundation & Subsystems
+## 2. Shared Ingestion, Storage & OCR Subsystem
 
-### 1. Document Ingestion & Storage Subsystem
+### 2.1 Document Ingestion & Storage
 - **PDF Upload Endpoint**: `POST /api/invoices/upload` accepts batch uploads of multi-page scanned PDF tax invoices.
 - **Binary Integrity Validation**: `PyMuPDF` parses and validates `%PDF-` header bytes, checks encryption status, and counts total pages.
 - **SHA-256 Deduplication**: Files are hashed; duplicates trigger warning prompts rather than silent overwrite.
 - **Storage Abstraction**: `StorageService` interface with `LocalStorageService` saving files in `data/storage/pdfs/` and `data/storage/exports/`.
 
-### 2. OCR & Extraction Engine
-- **Engine**: Offline Tesseract 5.5.4 + PyMuPDF hybrid rendering at 200 DPI.
+### 2.2 OCR Engine & Extraction Subsystem
+- **Engine**: Offline native Tesseract 5.5.4 + PyMuPDF hybrid rendering at 200 DPI.
 - **Execution**: Idempotent extraction triggered via `POST /api/invoices/{id}/extract`.
-- **Parsing**: `InvoiceParser` extracts:
-  - Header / metadata: Supplier legal name, GSTIN, invoice number, invoice date, buyer name, buyer GSTIN.
-  - Document financial totals: Total taxable amount, tax amount, and invoice grand total.
-  - Table line items: Description, HSN/SAC, quantity, unit, taxable amount, and evidence-based GST rates.
-  - Store entity details: Physical address lines, city, state, PIN, phone/mobile numbers, email, PAN.
+- **Dual Pipeline Extraction**:
+  - `InvoiceParser.parse_document()` extracts both:
+    1. Table line items (`ExtractedLineItem` list) for Track 1.
+    2. Store entity details (`ExtractedStoreData`) for Track 2.
 
 ---
 
-## Track 1: Product Extraction Subsystem (Operational Baseline)
+## 3. Track 1: Product Details Subsystem (Operational Baseline)
 
 - **Database Model**: `ProductRow` linked to `Invoice` via foreign key `invoice_id`.
 - **Validation Engine**: `validation_service.py` evaluates purchase price formula ($\text{taxable} / \text{qty}$), GST slab normalization, and manual field completion (`Brand`, `Group`, `Sale Price`).
 - **Review Workspace**: `ReviewWorkspace.tsx` provides side-by-side PDF preview, page jump anchoring, inline cell editing, and per-row approval.
 - **Approval Gating**: `POST /api/invoices/{id}/products/{row_id}/approve` blocks approval if any mandatory field is missing.
-- **Excel Export**: `excel_exporter.py` clones `reference/Product_Master_Data.xlsx`, verifies sheet `Item Import` and 29 columns, deletes 992 sample rows, and writes approved product rows.
+- **Excel Export Engine**: `excel_exporter.py` clones `reference/Product_Master_Data.xlsx`, verifies sheet `Item Import` and 29 columns, deletes 992 sample rows, and writes approved product rows.
 
 ---
 
-## Track 2: Store Details Extraction Subsystem (Architecture Specification)
+## 4. Track 2: Store Details Subsystem (Phase 1 Specification)
 
-### 1. Database Schema Extensions
+### 4.1 Database Models & Entity Relationships
 
 ```mermaid
 erDiagram
     INVOICE ||--o{ PRODUCT_ROW : "contains"
-    INVOICE }o--|| STORE : "issued by"
-    STORE ||--o{ STORE_INVOICE_LINK : "links"
+    INVOICE }o--o| STORE : "associated with"
+    STORE ||--o{ STORE_INVOICE_LINK : "links multiple"
     INVOICE ||--o{ STORE_INVOICE_LINK : "referenced in"
     EXPORT_BATCH ||--o{ PRODUCT_ROW : "exports"
-    STORE_EXPORT_BATCH ||--o{ STORE : "exports"
+    STORE_EXPORT_BATCH ||--o{ STORE_EXPORT_ITEM : "contains"
+    STORE ||--o{ STORE_EXPORT_ITEM : "exported in"
 
     STORE {
-        string id PK
-        string full_name "Max 50"
-        string address "Max 200"
-        string city "Max 50"
-        string state "Max 50"
-        string country "Max 50"
-        string pin "Max 6"
-        string email_id "Max 50"
-        string phone_no "Max 12"
-        string mobile_no "Max 10"
-        string pan_no "Max 10"
-        string gstin "Max 15 UK"
-        string document_type "Max 50"
-        string document_no "Max 20"
-        string dob
-        string anniversary_date
-        float opening_balance
-        string credit_allowed
-        float credit_limit
-        string approval_status "pending, approved"
-        boolean is_manually_edited
+        string id PK "UUID"
+        string full_name "Max 50 - Mandatory"
+        string address "Max 200 - Mandatory"
+        string city "Max 50 - Optional"
+        string state "Max 50 - Mandatory"
+        string country "Max 50 - Mandatory"
+        string pin "Max 6 - Optional"
+        string email_id "Max 50 - Optional"
+        string phone_no "Max 12 - Optional"
+        string mobile_no "Max 10 - Mandatory"
+        string pan_no "Max 10 - Optional"
+        string pan_source "extracted | derived_from_gstin | manual | none"
+        string gstin "Max 15 - Unique/Index"
+        string normalized_name "Indexed"
+        string default_document_type "Max 50"
+        string default_document_no "Max 20"
+        string dob "Optional"
+        string anniversary_date "Optional"
+        float opening_balance "Optional"
+        string credit_allowed "Y/N - Optional"
+        float credit_limit "Optional"
+        string review_status "pending | needs_review | approved"
+        string duplicate_status "unique | suspected_duplicate | conflicting_gstin"
+        string duplicate_note "Details on suspected match"
+        boolean is_manually_edited "Default False"
+        datetime expected_updated_at "Concurrency"
         datetime created_at
         datetime updated_at
     }
+
+    STORE_INVOICE_LINK {
+        string id PK "UUID"
+        string store_id FK "References stores.id"
+        string invoice_id FK "References invoices.id"
+        string invoice_number "Max 50"
+        string invoice_date "Max 50"
+        string document_type "Max 50"
+        boolean is_primary "Default False"
+        datetime linked_at
+    }
+
+    STORE_EXPORT_BATCH {
+        string id PK "UUID"
+        string batch_name "Max 255"
+        string file_path "Max 500"
+        int total_stores_exported
+        string created_by "Max 100"
+        datetime created_at
+    }
+
+    STORE_EXPORT_ITEM {
+        string id PK "UUID"
+        string batch_id FK "References store_export_batches.id"
+        string store_id FK "References stores.id"
+        string selected_invoice_id "Source invoice for Doc No"
+        string document_no_used "Max 50"
+        string document_type_used "Max 50"
+    }
 ```
 
-### 2. Unique Store Resolution & Deduplication Service
-- Service class: `StoreResolutionService`
-- **Resolution Strategy**:
-  1. Lookup by `gstin` (case-insensitive).
-  2. If not found, lookup by `pan_no` (characters 3–12 of GSTIN or extracted PAN).
-  3. If not found, lookup by `normalized_name` (alphanumeric uppercase stripped of punctuation and common legal tags like "PVT LTD", "LTD", "ENTERPRISES").
-- **Linking**: When an invoice matches an existing store record, link the invoice to the store. Update `document_no` and `document_type` to reflect the latest document without overwriting previously verified address/contact data.
-- **Guarantee**: Each unique supplier has strictly **one** record in the `stores` table regardless of how many invoices or products are uploaded.
-
-### 3. Store Review & Validation Subsystem
-- **REST Endpoints**:
-  - `GET /api/stores`: List all unique store profiles with review status filter (`all`, `pending`, `approved`).
-  - `GET /api/stores/{store_id}`: Get store details and linked invoices.
-  - `PATCH /api/stores/{store_id}`: Edit store fields with optimistic concurrency control (`expected_updated_at`).
-  - `POST /api/stores/{store_id}/approve`: Validate mandatory fields (`full_name`, `address`, `state`, `country`, `mobile_no`) and mark approved.
-  - `POST /api/stores/{store_id}/reopen`: Reopen an approved store for further corrections.
-  - `DELETE /api/stores/{store_id}`: Remove an erroneous store record.
-
-### 4. Store Excel Export Engine
-- **Service**: `StoreExcelExporter`
-- **Authoritative Template**: `reference/cust.xlsx`
-- **Worksheet Name**: `Client Import` (exactly 18 columns A–R).
-- **Process**:
-  1. Clones `reference/cust.xlsx` into persistent export storage.
-  2. Verifies worksheet `Client Import` exists and column headers match the 18 expected definitions.
-  3. Filters approved store records.
-  4. Writes store records starting at row 2.
-  5. Enforces text and numeric formatting according to column specification.
-- **Endpoints**:
-  - `POST /api/export/stores/preview`: Preview eligible and blocked store records.
-  - `POST /api/export/stores/generate`: Generate 18-column Excel workbook and record `StoreExportBatch`.
-  - `GET /api/export/stores/batches`: List historical store export batches.
-  - `GET /api/export/stores/download/{batch_id}`: Download generated store workbook.
-
-### 5. Frontend UI Extensions
-- **Unified Navigation**: Top-level tab navigation enabling users to switch seamlessly between:
-  - **Invoices & Queue**: Upload and OCR management (shared).
-  - **Product Review**: Side-by-side line item review & 29-column product export.
-  - **Store Review**: Supplier directory review, deduplication status, & 18-column store export.
-- **Store Review Workspace (`StoreReviewWorkspace.tsx`)**:
-  - Supplier cards / table displaying business name, address, GSTIN, PAN, Phone, and Mobile.
-  - Validation badges (GREEN for valid, YELLOW for missing manual fields like Mobile No).
-  - Linked invoice drawer showing all invoices associated with this supplier.
-  - Inline editing and single-click approval.
-- **Store Export Dashboard (`StoreExportDashboard.tsx`)**:
-  - Selection checklist of approved stores.
-  - Export readiness validation summary.
-  - "Export to Excel" action triggering `cust.xlsx` download.
+#### Key Relational Invariants:
+1. **Many Invoices to One Store**: Multiple invoices issued by the same legal entity point to the same `Store` record via `STORE_INVOICE_LINK`.
+2. **Document Reference Preservation**: Linking a second or third invoice to a store **does not overwrite** the store's primary document references. All invoice references are recorded in `STORE_INVOICE_LINK`.
+3. **Foreign Key Integrity**: Deleting an invoice removes the link in `STORE_INVOICE_LINK`. The `Store` entity remains intact unless explicitly deleted by an operator.
 
 ---
 
-## Security, Performance & Scalability Considerations
-1. **Authentication**: Deferred for initial local deployment; must be implemented before exposing to public networks.
-2. **Path Traversal Protection**: Enforced via `StorageService._resolve_path()`.
-3. **Database Portability**: SQLite (`data/app.db`) used locally; fully compatible with PostgreSQL for production migration.
-4. **Data Isolation**: Strict separation between Product export (29 cols) and Store export (18 cols) prevents cross-contamination.
+### 4.2 Pydantic Schemas
+
+#### 1. Store Extraction Transfer Object
+```python
+class ExtractedStoreData(BaseModel):
+    """Structured store data extracted by OCR."""
+    full_name: Optional[str] = None
+    address: Optional[str] = None
+    city: Optional[str] = None
+    state: Optional[str] = None
+    country: Optional[str] = None  # Non-defaulting: None if not printed on invoice
+    pin: Optional[str] = None
+    email_id: Optional[str] = None
+    phone_no: Optional[str] = None
+    mobile_no: Optional[str] = None  # Non-fabrication: None if not on invoice
+    pan_no: Optional[str] = None
+    pan_source: str = "none"  # "extracted" | "derived_from_gstin" | "none"
+    gstin: Optional[str] = None
+    document_type: Optional[str] = "Tax Invoice"
+    document_no: Optional[str] = None
+    field_confidences: Dict[str, str] = Field(default_factory=dict)
+    raw_header_text: str = ""
+```
+
+#### 2. Store API Request / Response Schemas
+```python
+class StoreInvoiceLinkResponse(BaseModel):
+    id: str
+    invoice_id: str
+    invoice_number: Optional[str] = None
+    invoice_date: Optional[str] = None
+    document_type: Optional[str] = None
+    is_primary: bool = False
+    linked_at: datetime
+
+class StoreResponse(BaseModel):
+    id: str
+    full_name: Optional[str] = None
+    address: Optional[str] = None
+    city: Optional[str] = None
+    state: Optional[str] = None
+    country: Optional[str] = None
+    pin: Optional[str] = None
+    email_id: Optional[str] = None
+    phone_no: Optional[str] = None
+    mobile_no: Optional[str] = None
+    pan_no: Optional[str] = None
+    pan_source: str = "none"
+    gstin: Optional[str] = None
+    default_document_type: Optional[str] = None
+    default_document_no: Optional[str] = None
+    dob: Optional[str] = None
+    anniversary_date: Optional[str] = None
+    opening_balance: Optional[float] = None
+    credit_allowed: Optional[str] = None
+    credit_limit: Optional[float] = None
+    review_status: str  # "pending", "needs_review", "approved"
+    duplicate_status: str  # "unique", "suspected_duplicate", "conflicting_gstin"
+    duplicate_note: Optional[str] = None
+    is_manually_edited: bool = False
+    validation_statuses: Dict[str, str] = Field(default_factory=dict)
+    blocking_fields: List[str] = Field(default_factory=list)
+    linked_invoices: List[StoreInvoiceLinkResponse] = Field(default_factory=list)
+    created_at: datetime
+    updated_at: datetime
+
+class StoreUpdate(BaseModel):
+    full_name: Optional[str] = None
+    address: Optional[str] = None
+    city: Optional[str] = None
+    state: Optional[str] = None
+    country: Optional[str] = None
+    pin: Optional[str] = None
+    email_id: Optional[str] = None
+    phone_no: Optional[str] = None
+    mobile_no: Optional[str] = None
+    pan_no: Optional[str] = None
+    gstin: Optional[str] = None
+    default_document_type: Optional[str] = None
+    default_document_no: Optional[str] = None
+    dob: Optional[str] = None
+    anniversary_date: Optional[str] = None
+    opening_balance: Optional[float] = None
+    credit_allowed: Optional[str] = None
+    credit_limit: Optional[float] = None
+    expected_updated_at: Optional[datetime] = None  # Optimistic concurrency
+
+class StoreReviewSummary(BaseModel):
+    total_stores: int
+    pending_stores: int
+    needs_review_stores: int
+    approved_stores: int
+    missing_mandatory: int
+
+class StoreExportPreviewItem(BaseModel):
+    store_id: str
+    full_name: str
+    gstin: Optional[str]
+    is_eligible: bool
+    missing_fields: List[str]
+    selected_invoice_id: Optional[str]
+    selected_document_no: Optional[str]
+
+class StoreExportPreviewResponse(BaseModel):
+    total_selected: int
+    eligible_count: int
+    blocked_count: int
+    items: List[StoreExportPreviewItem]
+
+class StoreExportGenerateRequest(BaseModel):
+    store_ids: List[str]
+    invoice_selections: Dict[str, str] = Field(
+        default_factory=dict,
+        description="Map of store_id -> invoice_id to select source invoice document number"
+    )
+
+class StoreExportBatchResponse(BaseModel):
+    id: str
+    batch_name: str
+    total_stores_exported: int
+    download_url: str
+    created_at: datetime
+```
+
+---
+
+### 4.3 REST API Contracts
+
+| Method | Endpoint | Description | Request Body | Response Model / Codes |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/stores` | List stores with status filters | Query: `status`, `duplicate_status` | `List[StoreResponse]` (200) |
+| `GET` | `/api/stores/{id}` | Get single store & linked invoices | None | `StoreResponse` (200, 404) |
+| `PATCH` | `/api/stores/{id}` | Update store fields | `StoreUpdate` | `StoreResponse` (200, 404, 409) |
+| `POST` | `/api/stores/{id}/approve` | Approve store profile | None | `StoreResponse` (200, 422 blocked) |
+| `POST` | `/api/stores/{id}/reopen` | Reopen approved store | None | `StoreResponse` (200, 404) |
+| `POST` | `/api/stores/{id}/resolve-duplicate` | Resolve suspected duplicate | `action`: `merge` or `keep_separate` | `StoreResponse` (200, 400) |
+| `DELETE` | `/api/stores/{id}` | Delete store record | None | `{"deleted": true}` (200, 404) |
+| `GET` | `/api/stores/summary` | Dashboard summary metrics | None | `StoreReviewSummary` (200) |
+| `POST` | `/api/export/stores/preview` | Preview export eligibility | `StoreExportGenerateRequest` | `StoreExportPreviewResponse` (200) |
+| `POST` | `/api/export/stores/generate` | Generate 18-col `cust.xlsx` | `StoreExportGenerateRequest` | `StoreExportBatchResponse` (200, 422) |
+| `GET` | `/api/export/stores/batches` | List historical store exports | None | `List[StoreExportBatchResponse]` (200) |
+| `GET` | `/api/export/stores/batches/{id}/download` | Download generated `.xlsx` | None | File download (200, 404) |
+
+---
+
+### 4.4 Store Extraction & Deduplication Logic
+
+```mermaid
+flowchart TD
+    Start["Invoice Extracted via OCR"] --> ExtractStore["Extract Store Details (Name, Addr, GSTIN, PAN)"]
+    ExtractStore --> ExcludeBuyer{"Is GSTIN == 33AAEFJ6707B1ZU\n(Sri Jain Plywoods)?"}
+    ExcludeBuyer -- Yes --> DropBuyer["Drop Buyer Info\n(Never Extract as Store)"]
+    ExcludeBuyer -- No --> CheckGSTIN{"Does GSTIN Exist?"}
+
+    CheckGSTIN -- Yes --> MatchGSTIN{"Matches Existing Store GSTIN?"}
+    MatchGSTIN -- Yes --> LinkExisting["Link Invoice to Existing Store\n(Preserve Document References)"]
+    MatchGSTIN -- No --> CheckConflictingName{"Matches Name but Different GSTIN?"}
+    CheckConflictingName -- Yes --> FlagConflict["Create Store & Flag:\n'Conflicting GSTINs' (Human Review)"]
+    CheckConflictingName -- No --> CreateNew["Create New Store Record\n(Review Status: Pending)"]
+
+    CheckGSTIN -- No --> CheckPAN{"Does Extracted/Derived PAN Exist?"}
+    CheckPAN -- Yes --> MatchPAN{"Matches Existing Store PAN?"}
+    MatchPAN -- Yes --> LinkExisting
+    MatchPAN -- No --> CheckNameSimilarity{"High Name & Address Similarity?"}
+
+    CheckPAN -- No --> CheckNameSimilarity
+    CheckNameSimilarity -- Yes --> FlagSuspected["Create Store & Flag:\n'Suspected Duplicate' (Human Review)"]
+    CheckNameSimilarity -- No --> CreateNew
+```
+
+#### Deduplication & Association Principles:
+1. **GSTIN Authoritative Matching**: A matched 15-character GSTIN is definitive evidence of identity. The invoice is linked to the existing store.
+2. **PAN Secondary Matching**: Used when GSTIN is missing.
+3. **No Automatic Merging on Fuzzy Matches**: Name and address similarity creates a `suspected_duplicate` flag and displays a review notice. The system **never merges uncertain records without operator consent**.
+4. **Conflicting GSTINs Flagged**: Same trade name with differing GSTINs creates a `conflicting_gstin` flag for disambiguation.
+5. **No Document No Overwrite**: The store profile preserves its primary reference, and the new invoice is added to `linked_invoices`. During export generation, the operator can pick which invoice number to export.
+
+---
+
+### 4.5 Store Review, Validation & Approval Lifecycle
+
+#### State Machine:
+- **`pending`**: Initial state upon OCR extraction. Awaiting human verification of address and entry of missing fields (e.g., Mobile No, Country).
+- **`needs_review`**: Flagged when duplicate ambiguity or conflicting GSTINs exist.
+- **`approved`**: Verified by operator. All 5 mandatory fields (`Full Name*`, `Address*`, `State*`, `Country*`, `Mobile No*`) are validated. Only approved stores can be exported.
+
+#### Validation Rule Specification:
+```python
+def validate_store_record(store: Store) -> Dict[str, Any]:
+    statuses = {}
+    blocking_fields = []
+
+    # 1. Full Name* (Col A: Max 50)
+    if store.full_name and len(store.full_name.strip()) > 0:
+        statuses["full_name"] = "valid" if len(store.full_name) <= 50 else "invalid_length"
+    else:
+        statuses["full_name"] = "missing"
+        blocking_fields.append("full_name")
+
+    # 2. Address* (Col B: Max 200)
+    if store.address and len(store.address.strip()) > 0:
+        statuses["address"] = "valid" if len(store.address) <= 200 else "invalid_length"
+    else:
+        statuses["address"] = "missing"
+        blocking_fields.append("address")
+
+    # 3. State* (Col D: Max 50)
+    if store.state and len(store.state.strip()) > 0:
+        statuses["state"] = "valid"
+    else:
+        statuses["state"] = "missing"
+        blocking_fields.append("state")
+
+    # 4. Country* (Col E: Max 50)
+    if store.country and len(store.country.strip()) > 0:
+        statuses["country"] = "valid"
+    else:
+        statuses["country"] = "missing"
+        blocking_fields.append("country")
+
+    # 5. Mobile No* (Col I: Max 10, Numeric)
+    if store.mobile_no and re.match(r"^[6-9]\d{9}$", store.mobile_no.strip()):
+        statuses["mobile_no"] = "valid"
+    else:
+        statuses["mobile_no"] = "missing"
+        blocking_fields.append("mobile_no")
+
+    return {"statuses": statuses, "blocking_fields": blocking_fields, "is_approvable": len(blocking_fields) == 0}
+```
+
+---
+
+### 4.6 Store Excel Export Engine (`cust.xlsx`)
+
+- **Authoritative Template**: `reference/cust.xlsx`
+- **Worksheet Name**: `Client Import`
+- **Exporter Class**: `StoreExcelExporter`
+- **Workflow**:
+  1. Clones `reference/cust.xlsx` to `data/storage/exports/store_export_<timestamp>.xlsx`.
+  2. Verifies sheet `Client Import` and 18 expected header labels.
+  3. Writes rows starting at Row 2.
+  4. Maps operator-selected document number and document type from `linked_invoices`.
+  5. Sets explicit cell types:
+     - Text cells: Full Name, Address, City, State, Country, Email, PAN, GSTIN, Document Type, Document No.
+     - Numeric cells: PIN, Phone No, Mobile No, Opening Balance, Credit Limit.
+  6. Creates `StoreExportBatch` record and links exported stores in `StoreExportItem`.
+- **Guarantee**: Exported workbook matches template structure 100% and opens in Excel without corruption warnings.

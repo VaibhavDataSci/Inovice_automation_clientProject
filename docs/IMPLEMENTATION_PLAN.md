@@ -6,34 +6,41 @@ Work must proceed **one approved phase at a time**. After each phase, a detailed
 
 ---
 
-## Phase 0 — Repository Audit & Architecture Understanding
+## Phase 0 — Repository Audit & Architecture Understanding (**COMPLETED**)
 **Objective:** Inspect existing codebase, reference files, dependencies, tests, and documentation. Establish source-of-truth documentation across the repository.
-- Inspect `reference/cust.xlsx` and verify sheet name `Client Import`, 18 columns, formatting, and constraints.
-- Inspect `reference/IMG_20261104_0002_NEW.pdf` supplier header sections across all 10 pages.
-- Align all project documentation (`AGENTS.md`, `PROJECT.md`, `BUSINESS_REQUIREMENTS.md`, `TECHNICAL_ARCHITECTURE.md`, `EXTRACTION_RULES.md`, `EXCEL_MAPPING.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`, `PROGRESS.md`, `TEST_PLAN.md`).
-- Document any architectural gaps, conflicts, or questions.
-- **Gate:** Factual audit report delivered, reference templates verified, documentation synchronized. **No production code changes in Phase 0.** Wait for user approval.
+- Inspected `reference/cust.xlsx` and verified sheet name `Client Import`, 18 columns, formatting, and constraints.
+- Inspected `reference/IMG_20261104_0002_NEW.pdf` supplier header sections across all 10 pages.
+- Aligned all project documentation (`AGENTS.md`, `PROJECT.md`, `BUSINESS_REQUIREMENTS.md`, `TECHNICAL_ARCHITECTURE.md`, `EXTRACTION_RULES.md`, `EXCEL_MAPPING.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`, `PROGRESS.md`, `TEST_PLAN.md`).
+- Documented baseline status: 103 backend automated tests passing, 0 errors in frontend build.
+- **Gate Result:** Approved by user. Proceeded to Phase 1.
 
 ---
 
-## Phase 1 — Requirements & Documentation Finalisation
+## Phase 1 — Requirements & Documentation Finalisation (**COMPLETED**)
 **Objective:** Finalize all data contracts, entity relationships, API specifications, and validation rules for the Store module.
-- Finalize `Store` database schema fields, constraints, and relationships.
-- Finalize unique store deduplication algorithm (GSTIN $\rightarrow$ PAN $\rightarrow$ normalized name).
-- Define REST API schemas and endpoint contracts for Store retrieval, updates, approval, and export.
-- Define front-end component specifications and user interaction wireframes.
-- **Gate:** Complete schema and API contracts approved by user.
+- **Database Models & Relationships**: Designed `Store`, `StoreInvoiceLink`, `StoreExportBatch`, and `StoreExportItem` with foreign keys, indexes, and concurrency timestamps.
+- **Pydantic Schemas**: Finalized `ExtractedStoreData`, `StoreResponse`, `StoreUpdate`, `StoreReviewSummary`, `StoreExportPreviewResponse`, and `StoreExportGenerateRequest`.
+- **REST API Contracts**: Specified endpoints, request/response models, query parameters, and error status codes for Store review and export.
+- **Store Extraction Data Structure**: Built `ExtractedStoreData` with explicit provenance tracking (`pan_source`: `"extracted"`, `"derived_from_gstin"`, `"none"`).
+- **Store Master & Invoice Association Logic**: Multi-invoice links preserved in `StoreInvoiceLink`; no auto-overwriting of `Document No.`; operator selection during export.
+- **Duplicate Identification & Review Logic**: GSTIN primary, PAN secondary. Name/address fuzzy matching flags `suspected_duplicate` for operator review (no auto-merge). Conflicting GSTINs flagged.
+- **Independent Product & Store Statuses**: Decoupled lifecycles; product rows and store records review/approve independently.
+- **Review & Approval Lifecycle**: 5 mandatory approval fields (`Full Name*`, `Address*`, `State*`, `Country*`, `Mobile No*`); HTTP 422 approval gating.
+- **Exact Client Import Excel Mapping**: 18-column mapping table for `cust.xlsx` (`Client Import`) with exact constraints and non-defaulting country rule.
+- **Store Export & History Architecture**: Openpyxl cloner for `cust.xlsx`, selection checklist, and batch history tracking.
+- **Gate Result:** Factual specification completed in documentation. No production code modified. Ready for user approval to begin Phase 2.
 
 ---
 
-## Phase 2 — Store Extraction OCR Prototype
+## Phase 2 — Store Extraction OCR Prototype (**NEXT PHASE**)
 **Objective:** Develop and benchmark supplier entity extraction heuristics against sample supplier invoices.
 - Build extraction heuristics for supplier legal name, physical address, city, state, PIN, phone numbers, mobile numbers, email, PAN, and GSTIN.
+- Validate explicit PAN provenance: tag as `extracted` when printed, or `derived_from_gstin` when derived from `GSTIN[2:12]`.
+- Validate country non-defaulting: leave blank if not printed on invoice.
 - Validate state mapping from GSTIN state codes (e.g. `33` $\rightarrow$ `Tamil Nadu`).
-- Validate PAN derivation from GSTIN (`GSTIN[2:12]`).
 - Test against all 7 reference supplier layouts across the 10-page sample PDF.
 - Measure and report field-level extraction accuracy and missing values.
-- Verify that Sri Jain Plywoods & Glasses (buyer) is never extracted as a supplier.
+- Verify that Sri Jain Plywoods & Glasses (buyer) is strictly excluded with 100% precision.
 - **Gate:** Extraction prototype test report delivered with 100% precision on supplier vs. buyer identification.
 
 ---
