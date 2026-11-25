@@ -3,7 +3,7 @@
 ## 1. General Principles
 - **Layout Robustness**: Supplier invoice layouts vary widely across suppliers. Use text labels, layout structure, and document zones rather than hard-coded coordinates.
 - **Traceability**: Retain raw OCR text, confidence scores, field-level provenance, and page provenance for all extracted data.
-- **Evidence-Based Extraction**: Never guess, invent, or default unverified data. Missing fields remain blank and are flagged for human review.
+- **Evidence-Based Extraction**: Never guess or invent values. Missing fields remain blank, except Country which defaults to `India` with explicit `defaulted` provenance.
 
 ---
 
@@ -56,8 +56,9 @@ $$\text{effective unit purchase price} = \frac{\text{taxable line amount}}{\text
      - `33` $\rightarrow$ `Tamil Nadu`, `29` $\rightarrow$ `Karnataka`, `32` $\rightarrow$ `Kerala`, `37` $\rightarrow$ `Andhra Pradesh`, `36` $\rightarrow$ `Telangana`, `27` $\rightarrow$ `Maharashtra`.
    - If GSTIN is absent, extract state name from the address line.
 5. **Country (Max 50 Chars)**:
-   - **Non-Defaulting Rule**: Do NOT automatically populate "India". Extract only if explicitly printed on the invoice (e.g. "India").
-   - If not explicitly printed, leave blank (`None`). Operator must confirm or complete it during review before export.
+   - Extract a supplier-side `Country:` / `Country Name:` value, or explicitly printed `India`, and mark it `country_source = "extracted"`.
+   - If no supplier country is printed, set Country to `India` and mark it `country_source = "defaulted"`. Do not put an auto-default into OCR confidence/provenance as extracted text.
+   - An operator edit sets `country_source = "manual"`; later OCR must not overwrite it. Apply `India` to existing database records with blank Country, preserving every populated value.
 6. **PIN Code (Max 6 Chars, Numeric)**:
    - Extract 6-digit numeric pattern `\b[1-9][0-9]{5}\b` located adjacent to city/state in supplier header.
    - Leave blank (`None`) if absent.
@@ -69,8 +70,9 @@ $$\text{effective unit purchase price} = \frac{\text{taxable line amount}}{\text
    - Format: Numeric digits only (max 12 digits, strip hyphens, spaces, leading zeros/country code).
    - Leave blank (`None`) if absent.
 9. **Mobile No (Max 10 Chars, Numeric)**:
-   - Extract 10-digit mobile number labeled `Mob:`, `Cell:`, `Mobile:` starting with digits 6–9: `\b[6-9][0-9]{9}\b`.
-   - **No Fabrication**: If missing from the physical invoice, leave blank (`None`) in extraction and flag for operator review.
+   - Extract a 10-digit number from a supplier-side `Mob:`, `Cell:`, or `Mobile:` label. Use only the supplier header block; never use a number from the buyer block.
+   - If missing from the physical invoice, leave blank (`None`). Mobile No is optional for review, approval, and export.
+   - When supplied by OCR or operator, require exactly 10 ASCII numeric digits. Do not strip punctuation or other characters to make an invalid value pass.
 10. **PAN No. (Max 10 Chars) & Provenance Tracking**:
     - **Rule 1 — Direct Extraction**: If explicitly printed on the invoice (e.g. `PAN: ALLPD1123F`), extract directly and tag provenance:
       $$\text{pan\_source} = \text{"extracted"}$$
@@ -112,7 +114,7 @@ $$\text{effective unit purchase price} = \frac{\text{taxable line amount}}{\text
 **Deduplication**: 10 pages → 7 unique suppliers (100% correct).  
 - Krishna Woodlam P1+P2 → 1 store, 1 invoice link.  
 - Shreenathji Apex P8+P9+P10 → 1 store, 3 invoice links.  
-- Country: `India` only on P7 (explicitly printed). All others `None` (non-defaulting). 
+- Country: Page 7 has explicitly printed `India` (`extracted`); all other pages default to `India` (`defaulted`).
 
 ---
 

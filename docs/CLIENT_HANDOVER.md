@@ -27,8 +27,8 @@ When you upload an invoice PDF, the system runs an offline, high-accuracy OCR pi
         └───────────┬───────────┘             └───────────┬───────────┘
                     │                                     │
           Operator Review &                     Operator Review &
-          Mandatory Enrichment                  Mandatory Enrichment
-          (Brand, Group, Sale)                  (Mobile, Country)
+          Mandatory Enrichment                  Review / Optional Mobile
+          (Brand, Group, Sale)                  (Country, Mobile if available)
                     │                                     │
              Human Approval                        Human Approval
                     │                                     │
@@ -119,8 +119,8 @@ Open your browser and navigate to:
    - **Full Name\***: Registered trade name of the supplier (Sri Jain Plywoods & Glasses is **never** extracted as supplier).
    - **Address\***: Complete physical address.
    - **State\***: State name (e.g., `Tamil Nadu`, `Kerala`).
-   - **Country\***: Left blank if not printed on the invoice. **Enter "India"** or the relevant country. (The system never auto-defaults country).
-   - **Mobile No\***: Enter the supplier's **10-digit mobile number**. (Must be exactly 10 digits; letters or spaces are not allowed).
+   - **Country\***: Defaults to `India` when not printed on the invoice. Check its provenance: extracted countries are marked as invoice-extracted; defaults are marked as auto-defaulted and are not represented as OCR text. You may edit the value.
+   - **Mobile No**: Optional. The supplier number is extracted only from the supplier portion of the invoice. Leave it blank if unavailable; if entered, it must be exactly 10 numeric digits.
    - **GSTIN & PAN**: Displays 15-digit GSTIN and 10-digit PAN. Notice the provenance badge:
      - `Extracted on Invoice`: PAN was explicitly printed on the physical bill.
      - `Derived from GSTIN (chars 3–12)`: PAN was derived from the validated GSTIN.
@@ -148,9 +148,10 @@ To guarantee data quality in your business software, **no unapproved record can 
    - *If Brand, Group, or Sale Price is missing, approval is blocked with a clear notice.*
 2. **Approving a Store Profile**:
    - Click **Approve Store Profile**.
-   - *If Full Name, Address, State, Country, or 10-digit Mobile No is missing or invalid, approval is blocked and the missing fields are highlighted in red.*
+   - *Direct Export Policy*: Mandatory-field approval blocking has been removed for Address, State, Country, Mobile No, and Full Name. Incomplete supplier records can be approved and exported directly into `cust.xlsx` so operators can complete or correct missing details directly inside Excel. If a Mobile No is entered, it must contain exactly 10 numeric digits. Conflicting GSTINs must be resolved before export.
 3. **Reopening for Edits**:
-   - If an approved profile requires corrections, click **Reopen Store for Editing**, modify the values, and re-approve.
+   - If an approved profile requires corrections, click **Reopen Store for Editing**, modify the values, save, and re-approve. Alternatively, you can edit values directly inside Excel after export.
+   - Re-exporting creates a new batch and file. Earlier export files and history entries are retained unchanged; the existing supplier record and invoice associations are reused.
 
 ---
 
@@ -190,11 +191,11 @@ To guarantee data quality in your business software, **no unapproved record can 
   - Col 2 (B): `Address*` (Max 200 chars)
   - Col 3 (C): `City` (Max 50 chars)
   - Col 4 (D): `State*` (Max 50 chars)
-  - Col 5 (E): `Country*` (Max 50 chars — never auto-defaulted)
+  - Col 5 (E): `Country*` (Max 50 chars — extracted if printed; otherwise defaults to `India`; provenance is retained internally)
   - Col 6 (F): `PIN` (Max 6 digits — stored as Text `@` to preserve leading zeros)
   - Col 7 (G): `Email ID` (Max 50 chars)
   - Col 8 (H): `Phone No` (Max 12 digits — stored as Text `@` to preserve leading zeros like `044...`)
-  - Col 9 (I): `Mobile No*` (Max 10 digits — stored as Text `@`, strictly 10 digits)
+  - Col 9 (I): `Mobile No*` (the supplied template header is preserved; optional in the Store workflow, exactly 10 digits when present, blank when unavailable, stored as Text `@`)
   - Col 10 (J): `PAN No.` (Max 10 alphanumeric)
   - Col 11 (K): `GSTIN` (Max 15 alphanumeric)
   - Col 12 (L): `Document Type` (Max 50 chars)
@@ -213,8 +214,8 @@ To guarantee data quality in your business software, **no unapproved record can 
 | Issue / Alert | Root Cause | Operator Action to Resolve |
 | :--- | :--- | :--- |
 | **"Missing mandatory field: Brand\*, Sale price\*"** | Product rows extracted from invoice lack retail selling price and brand name. | Click into the product row and enter the Brand, Group, and Sale Price before clicking Approve. |
-| **"Missing mandatory field: Country\*"** | In accordance with the non-defaulting policy, country is not automatically set to India. | Select the supplier profile in Store Details, enter `India` (or relevant country), and click Save. |
-| **"Mobile No\* must contain exactly 10 numeric digits"** | Phone number entered has fewer than 10 digits or contains letters/spaces. | Enter a valid 10-digit mobile number (e.g., `9876543210`). |
+| **"Missing mandatory field: Country\*"** | Country is blank, for example on a legacy record not yet migrated. | Refresh/reopen the Store workflow so the blank-country default migration can run; verify the defaulted `India` value or edit it to the correct country. |
+| **"Mobile No must contain exactly 10 numeric digits"** | An optional mobile number contains a non-digit or is not exactly 10 digits. | Clear it if unavailable, or enter exactly 10 digits (e.g., `9876543210`). |
 | **"Unresolved conflicting GSTIN"** | A supplier with this trade name was previously registered with a different GSTIN. | Review both GSTINs against the physical tax invoices. Use "Confirm as Distinct Supplier" if they are separate branches/entities. |
 | **"Duplicate File Warning"** | An identical PDF file was uploaded earlier. | Check the existing invoice list. If this is a separate billing event, check "Allow duplicate upload" to proceed. |
 | **"No eligible approved store records to export"** | Operator attempted export generation with only pending or unapproved stores selected. | Ensure you approve store profiles first. Use the "Select All Eligible" shortcut in the export dashboard. |
@@ -225,7 +226,7 @@ To guarantee data quality in your business software, **no unapproved record can 
 
 1. **Handwritten Invoices**: The OCR engine is optimized for printed, computer-generated tax invoices. Handwritten bills may have lower confidence scores and require manual review of items and amounts.
 2. **Skewed or Low-Resolution Scans**: For best extraction accuracy, ensure scanned invoices are at least 200–300 DPI, right-side up, and reasonably flat.
-3. **Manual Entry Fields Are Essential**: Brand, Group, Sale Price (Product Details) and Mobile No (Store Details if unprinted) will always require human entry because they are internal Sri Jain business parameters not found on vendor bills.
+3. **Manual Entry Fields Are Essential**: Brand, Group, and Sale Price (Product Details) always require human entry. Store Mobile No is optional; add it only when available and verified.
 4. **Data Backups**:
    - The database file is located at `data/app.db`.
    - Uploaded PDF copies are archived in `data/storage/pdfs/`.

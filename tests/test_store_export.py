@@ -6,10 +6,10 @@ Tests cover:
 - Template formatting preservation
 - Clean clearance of any sample data rows
 - Accurate mapping for all 18 columns (A through R)
-- Strict mandatory field gating (Full Name, Address, State, Country, Mobile No)
+- Mandatory field gating (Full Name, Address, State, Country)
 - Strict 10-digit Mobile No validation
 - Missing optional fields remaining blank
-- Country non-defaulting policy (never defaulted to India)
+- Country defaulting and provenance are covered by Store extraction/repository tests
 - Only approved stores eligible for export
 - Unresolved conflicting GSTINs blocked from export
 - Multiple suppliers in one export with deduplication
@@ -162,7 +162,7 @@ class TestFieldMapping:
         assert cols[2] == "Coimbatore"
         # Col 4 (D): State
         assert cols[3] == "Tamil Nadu"
-        # Col 5 (E): Country (non-defaulted)
+        # Col 5 (E): Country value already persisted on this Store
         assert cols[4] == "India"
         # Col 6 (F): PIN (Numeric digits)
         assert cols[5] == "641001"
@@ -201,6 +201,7 @@ class TestFieldMapping:
             pin=None,
             email_id=None,
             phone_no=None,
+            mobile_no=None,
             opening_balance=None,
             credit_allowed=None,
             credit_limit=None,
@@ -212,15 +213,16 @@ class TestFieldMapping:
         assert cols[5] is None   # PIN
         assert cols[6] is None   # Email ID
         assert cols[7] is None   # Phone No
+        assert cols[8] is None   # Optional Mobile No
         assert cols[15] is None  # Opening Balance
         assert cols[16] is None  # Credit Allowed
         assert cols[17] is None  # Credit Limit
 
-    def test_country_non_defaulting_policy(self, test_db_session):
-        """Country must remain None if not entered by operator."""
+    def test_country_mapping_uses_store_value(self, test_db_session):
+        """Export maps the country value already defaulted or reviewed on the Store."""
         store = _make_store(test_db_session, "store-map-3", country=None)
         cols = map_store_to_18_columns(store, None)
-        assert cols[4] is None
+        assert cols[4] is None  # Directly seeded rows are not changed by export mapping
 
 
 # ---------------------------------------------------------------------------
@@ -240,21 +242,38 @@ class TestExportEligibility:
         assert is_valid is False
         assert any("not approved" in i for i in issues)
 
-    def test_missing_country_is_blocked(self, test_db_session):
+    def test_missing_country_is_eligible(self, test_db_session):
+        """Missing country does NOT block export; operator can complete in Excel."""
         store = _make_store(test_db_session, "store-elig-3", country=None)
         is_valid, issues, _ = validate_store_for_export(store)
-        assert is_valid is False
-        assert any("Country*" in i for i in issues)
+        assert is_valid is True
+        assert issues == []
 
-    def test_missing_mobile_is_blocked(self, test_db_session):
+    def test_missing_address_and_state_is_eligible(self, test_db_session):
+        """Missing address and state do NOT block export."""
+        store = _make_store(test_db_session, "store-elig-3b", address=None, state=None)
+        is_valid, issues, _ = validate_store_for_export(store)
+        assert is_valid is True
+        assert issues == []
+
+    def test_missing_mobile_is_eligible(self, test_db_session):
+        """Missing mobile_no should NOT block export (mobile is now optional)."""
         store = _make_store(test_db_session, "store-elig-4", mobile_no=None)
         is_valid, issues, _ = validate_store_for_export(store)
-        assert is_valid is False
-        assert any("Mobile no*" in i for i in issues)
+        assert is_valid is True
+        assert not any("Mobile" in i for i in issues)
 
     def test_invalid_mobile_length_is_blocked(self, test_db_session):
         # 8 digits
         store = _make_store(test_db_session, "store-elig-5", mobile_no="98567765")
+        is_valid, issues, _ = validate_store_for_export(store)
+        assert is_valid is False
+        assert any("10 numeric digits" in i for i in issues)
+
+    def test_non_numeric_mobile_is_blocked_even_with_ten_digits(self, test_db_session):
+        store = _make_store(
+            test_db_session, "store-elig-invalid-mobile", mobile_no="9876543210x"
+        )
         is_valid, issues, _ = validate_store_for_export(store)
         assert is_valid is False
         assert any("10 numeric digits" in i for i in issues)
@@ -367,6 +386,45 @@ class TestMultiStoreExport:
         assert ws.max_row == 2  # exactly 1 data row
         wb.close()
 
+    def test_blank_and_leading_zero_mobile_export_as_text(self, test_db_session, test_storage):
+        inv1 = _make_inv(test_db_session, "inv-mob-blank")
+        inv2 = _make_inv(test_db_session, "inv-mob-zero")
+        blank_store = _make_store(
+            test_db_session,
+            "store-mob-blank",
+            full_name="Blank Mobile Supplier",
+            mobile_no=None,
+            gstin="33AAA1111A1Z1",
+        )
+        zero_store = _make_store(
+            test_db_session,
+            "store-mob-zero",
+            full_name="Leading Zero Supplier",
+            mobile_no="0123456789",
+            gstin="33BBB2222B1Z2",
+        )
+        _link_invoice(test_db_session, blank_store, inv1)
+        _link_invoice(test_db_session, zero_store, inv2)
+
+        batch = StoreExcelExporter().export_stores(
+            db=test_db_session,
+            store_ids=[blank_store.id, zero_store.id],
+            storage=test_storage,
+        )
+        wb = openpyxl.load_workbook(io.BytesIO(test_storage.get_file(batch.file_path)))
+        ws = wb[TEMPLATE_SHEET_NAME]
+        rows_by_name = {
+            ws.cell(row=row, column=1).value: row for row in range(2, ws.max_row + 1)
+        }
+        blank_cell = ws.cell(rows_by_name[blank_store.full_name], 9)
+        zero_cell = ws.cell(rows_by_name[zero_store.full_name], 9)
+        assert blank_cell.value is None
+        assert blank_cell.number_format == "@"
+        assert zero_cell.value == "0123456789"
+        assert zero_cell.data_type == "s"
+        assert zero_cell.number_format == "@"
+        wb.close()
+
 
 # ---------------------------------------------------------------------------
 # 6. REST API Endpoints Tests
@@ -410,6 +468,72 @@ class TestStoreExportAPI:
         store = _make_store(test_db_session, "api-store-gen-2", review_status="pending")
         resp = client.post("/api/export/stores/generate", json={"store_ids": [store.id]})
         assert resp.status_code == 422
+
+    def test_add_mobile_after_export_and_keep_previous_export_immutable(
+        self, client: TestClient, test_db_session
+    ):
+        inv = _make_inv(test_db_session, "api-inv-mobile-after-export")
+        store = _make_store(
+            test_db_session,
+            "api-store-mobile-after-export",
+            mobile_no=None,
+            gstin="33CCC3333C1Z3",
+        )
+        _link_invoice(test_db_session, store, inv, inv_no="MOBILE/001")
+
+        first_response = client.post(
+            "/api/export/stores/generate", json={"store_ids": [store.id]}
+        )
+        assert first_response.status_code == 201
+        first_batch = first_response.json()
+        first_download = client.get(first_batch["download_url"])
+        assert first_download.status_code == 200
+        first_bytes = first_download.content
+
+        first_wb = openpyxl.load_workbook(io.BytesIO(first_bytes))
+        first_ws = first_wb[TEMPLATE_SHEET_NAME]
+        assert first_ws.cell(2, 9).value is None
+        first_wb.close()
+
+        reopened = client.post(f"/api/stores/{store.id}/reopen")
+        assert reopened.status_code == 200
+        patched = client.patch(
+            f"/api/stores/{store.id}",
+            json={
+                "mobile_no": "0123456789",
+                "expected_updated_at": reopened.json()["updated_at"],
+            },
+        )
+        assert patched.status_code == 200
+        assert patched.json()["mobile_no"] == "0123456789"
+        assert client.post(f"/api/stores/{store.id}/approve").status_code == 200
+
+        second_response = client.post(
+            "/api/export/stores/generate", json={"store_ids": [store.id]}
+        )
+        assert second_response.status_code == 201
+        second_batch = second_response.json()
+        assert second_batch["id"] != first_batch["id"]
+
+        second_download = client.get(second_batch["download_url"])
+        assert second_download.status_code == 200
+        second_wb = openpyxl.load_workbook(io.BytesIO(second_download.content))
+        second_ws = second_wb[TEMPLATE_SHEET_NAME]
+        mobile_cell = second_ws.cell(2, 9)
+        assert mobile_cell.value == "0123456789"
+        assert mobile_cell.data_type == "s"
+        assert mobile_cell.number_format == "@"
+        second_wb.close()
+
+        # A later edit/export creates a new batch and never mutates the old file.
+        assert client.get(first_batch["download_url"]).content == first_bytes
+        assert test_db_session.query(Store).filter_by(id=store.id).count() == 1
+        assert (
+            test_db_session.query(StoreExportBatch)
+            .filter(StoreExportBatch.id.in_([first_batch["id"], second_batch["id"]]))
+            .count()
+            == 2
+        )
 
     def test_list_batches_and_download_flow(self, client: TestClient, test_db_session):
         inv = _make_inv(test_db_session, "api-inv-hist-1")

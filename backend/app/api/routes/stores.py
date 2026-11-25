@@ -76,6 +76,7 @@ def _build_response(store: Store) -> StoreResponse:
         "mobile_no": store.mobile_no,
         "pan_no": store.pan_no,
         "pan_source": store.pan_source,
+        "country_source": getattr(store, "country_source", None),
         "gstin": store.gstin,
         "default_document_type": store.default_document_type,
         "default_document_no": store.default_document_no,
@@ -193,8 +194,8 @@ def update_store(
 def approve_store(store_id: str, db: Session = Depends(get_db)):
     """Mark a store as approved.
 
-    Rejects with HTTP 422 if any mandatory field is missing or invalid:
-    full_name, address, state, country, mobile_no (must be 10 digits).
+    No mandatory fields block approval.
+    If mobile_no is present, it must be exactly 10 digits.
     """
     store = _get_store_or_404(store_id, db)
 

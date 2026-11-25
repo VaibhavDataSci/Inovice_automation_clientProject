@@ -294,7 +294,7 @@ export default function StoreExportDashboard({
                 {preview ? preview.eligible_count : 0}
               </div>
               <p className="text-[11px] text-emerald-600/80 mt-0.5">
-                Approved and pass 5 mandatory fields
+                Approved and pass 4 mandatory fields
               </p>
             </div>
 

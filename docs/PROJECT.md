@@ -32,8 +32,8 @@ This is a unified operational application supporting two independent data pipeli
    - Deduplicate across invoices by GSTIN (15 chars, primary key), PAN (10 chars, secondary), and normalized legal/trade name.
    - Re-uploading invoices from an already existing supplier updates or links to the existing store profile without creating duplicate records.
 4. **Document Fields**: Document Type and Document No. reflect the invoice type (e.g. "Tax Invoice") and invoice number.
-5. **No Fabrication**: Leave missing fields blank. Never invent phone numbers, dates of birth, or credit limits.
-6. **Independent Review & Approval**: Dedicated Store Review workspace to verify supplier details and enter missing mandatory data (e.g. Mobile No if missing from the scan).
+5. **No Fabrication**: Leave missing fields blank, except Country defaults to `India` when absent; record whether Country was extracted or defaulted. Never invent contact numbers, dates of birth, or credit limits.
+6. **Independent Review & Approval**: Dedicated Store Review workspace to verify supplier details and enter missing required data. Mobile No is optional and may be added during review or after export by reopening the approved Store.
 7. **Store Excel Export**: Export approved unique store records into the exact 18-column template (`cust.xlsx`, sheet `Client Import`).
 
 ## Expected Workload

@@ -21,10 +21,11 @@ Record business/technical decisions with date, rationale, alternatives, and appr
   - Extract PAN directly when printed on the invoice (`pan_source = "extracted"`).
   - Optionally derive PAN from validated GSTIN (`GSTIN[2:12]`), explicitly labeled as `pan_source = "derived_from_gstin"`.
   - Maintain provenance in data models and UI so extracted and derived values are distinguishable. Never silently treat derived data as directly extracted.
-- **Country Non-Defaulting Rule:**
-  - Do NOT automatically populate "India" merely because the template identifies it as a default.
-  - Follow the original extraction rule: unavailable information remains blank.
-  - If not printed on the invoice, country remains blank during extraction and requires operator manual entry during review.
+- **Country Default Rule (Updated 2026-11-25):**
+  - When Country is not found on the supplier invoice, automatically default to `India`.
+  - Track provenance via `country_source` column: `"extracted"` (found on invoice), `"defaulted"` (auto-set), `"manual"` (operator entered).
+  - The operator can still edit or change the country.
+  - Do not overwrite a country explicitly extracted from the invoice or manually entered by the operator.
 - **Multiple Invoice Document References & Operator Selection:**
   - Maintain all invoice-to-store associations via `StoreInvoiceLink`.
   - Do NOT automatically overwrite the `Document No.` field with the latest invoice number.
@@ -34,7 +35,16 @@ Record business/technical decisions with date, rationale, alternatives, and appr
   - PAN is the secondary matching identifier.
   - Name and address matching identifies *suspected duplicates* requiring human review; never automatically merges uncertain records.
   - Conflicting GSTINs always require human review.
-- **Mandatory store fields:** Mobile No is marked mandatory in the template (`Mobile No*`). If missing from the physical invoice, it must remain blank in extraction, flagged during review, and entered manually by the operator before approval/export.
+- **Mobile No is optional (Updated 2026-11-25):** Mobile No is optional throughout the Store workflow. If missing from the invoice, it remains blank and does not block approval or export. If present, it must still be exactly 10 digits. The operator can add or edit it at any time.
+- **Direct Store Excel Export without Mandatory Field Blocking (Updated 2026-11-25):**
+  - Store approval and export are not gated on complete supplier profiles.
+  - Mandatory field blocking has been removed for Address, State, Country, Mobile No, and Full Name.
+  - Incomplete supplier records can be approved and exported directly into `cust.xlsx` (`Client Import`).
+  - The client can manually complete or correct missing supplier details directly in Excel.
+  - Country defaults to `India` when unavailable on the invoice (with `country_source = "defaulted"`).
+  - Full Name remains the primary identifier and is flagged for attention if missing, but does not block export.
+  - Unresolved conflicting GSTIN records continue to be blocked from export.
+  - Exported cells remain editable and unpassworded.
 - **Two independent templates:** Product export uses `Product_Master_Data.xlsx` (29 columns); Store export uses `cust.xlsx` (18 columns, sheet `Client Import`). Both original templates remain unchanged.
 - **Independent workflows:** Product and Store extraction have completely independent review, approval, and Excel export workflows.
 - **Shared infrastructure:** Both modules reuse the same invoice upload, PDF storage, and OCR infrastructure.
@@ -186,11 +196,6 @@ Record business/technical decisions with date, rationale, alternatives, and appr
   - Decision: Add `pan_source` enum/string (`"extracted"` | `"derived_from_gstin"` | `"manual"` | `"none"`). If PAN is not printed on the invoice, the system can derive it from `GSTIN[2:12]` but must flag it as `derived_from_gstin`. Never silently treat derived data as directly extracted.
   - Status: Approved & Documented.
 
-- **Country Non-Defaulting Policy:**
-  - Date: 2026-11-25
-  - Decision: Country will not be defaulted to "India" during extraction. If absent from the invoice, it remains `None` and is highlighted as a mandatory field requiring operator confirmation before approval.
-  - Status: Approved & Documented.
-
 - **Suspected Duplicate Matching & Review Policy:**
   - Date: 2026-11-25
   - Decision: GSTIN is the sole automatic primary key match. PAN is secondary. High similarity on name/address triggers a `suspected_duplicate` status, requiring explicit operator review to merge or keep separate. Conflicting GSTINs always require human review.
@@ -240,7 +245,7 @@ Record business/technical decisions with date, rationale, alternatives, and appr
 
 - **Strict Export Eligibility Gating:**
   - Date: 2026-11-25
-  - Decision: Export eligibility requires: (1) `store.review_status == "approved"`, (2) `store.duplicate_status != "conflicting_gstin"`, (3) all 5 mandatory fields (`full_name`, `address`, `state`, `country`, `mobile_no`) present, (4) `mobile_no` strictly 10 digits, and (5) a valid linked invoice reference. Generating an export batch with zero eligible stores is blocked with HTTP 422 Unprocessable Content.
+  - Decision: Export eligibility requires: (1) `store.review_status == "approved"`, (2) `store.duplicate_status != "conflicting_gstin"`, (3) the 4 mandatory fields (`full_name`, `address`, `state`, `country`) present, (4) any provided `mobile_no` contains exactly 10 numeric digits, and (5) a valid linked invoice reference. Generating an export batch with zero eligible stores is blocked with HTTP 422 Unprocessable Content.
   - Status: Implemented & Verified (`tests/test_store_export.py::TestExportEligibility`).
 
 - **Operator Invoice Reference Selection with Default Fallback:**
@@ -261,6 +266,11 @@ Record business/technical decisions with date, rationale, alternatives, and appr
   - Date: 2026-11-25
   - Decision: Set `cell.number_format = "@"` on all text, phone, PIN, and identifier columns in `cust.xlsx` (`Client Import`) rows upon write. This guarantees that PINs starting with zero (e.g. `012345`), landlines with STD codes (e.g. `0442345678`), 10-digit mobile numbers (`9876543210`), and invoice document numbers with leading zeros (e.g. `002`) are stored as string cells and explicitly formatted as text, preventing automatic integer truncation by spreadsheet tools or downstream accounting ERP import modules.
   - Status: Implemented & Verified (`tests/test_phase6_verification.py::TestExcelNumberFormattingAndLeadingZeroPreservation`).
+
+- **Store Country Default and Mobile Optionality (Client Change Request):**
+  - Date: 2026-11-25
+  - Decision: Default missing Country to India and label provenance as `defaulted`; preserve extracted/manual country values. Mobile No is optional and, if present, must contain exactly 10 numeric digits. Reopen, edit, and re-export the same supplier record; retain earlier export files and batches unchanged.
+  - Status: Implemented and verified by the current change-request test run.
 
 - **Shared Pipeline, Strict Dual-Track Decoupling:**
   - Date: 2026-11-25

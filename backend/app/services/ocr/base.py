@@ -47,7 +47,8 @@ class ExtractedStoreData(BaseModel):
     address: Optional[str] = None
     city: Optional[str] = None
     state: Optional[str] = None
-    country: Optional[str] = None  # Non-defaulting: None if not printed on invoice
+    country: Optional[str] = None
+    country_source: str = "none"  # "extracted" | "defaulted" | "none"
     pin: Optional[str] = None
     email_id: Optional[str] = None
     phone_no: Optional[str] = None

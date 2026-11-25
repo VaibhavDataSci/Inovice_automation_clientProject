@@ -74,13 +74,14 @@ erDiagram
         string address "Max 200 - Mandatory"
         string city "Max 50 - Optional"
         string state "Max 50 - Mandatory"
-        string country "Max 50 - Mandatory"
+        string country "Max 50 - Mandatory; extracted or defaulted to India"
         string pin "Max 6 - Optional"
         string email_id "Max 50 - Optional"
         string phone_no "Max 12 - Optional"
-        string mobile_no "Max 10 - Mandatory"
+        string mobile_no "Max 10 - Optional; exactly 10 digits when present"
         string pan_no "Max 10 - Optional"
         string pan_source "extracted | derived_from_gstin | manual | none"
+        string country_source "extracted | defaulted | manual"
         string gstin "Max 15 - Unique/Index"
         string normalized_name "Indexed"
         string default_document_type "Max 50"
@@ -146,7 +147,8 @@ class ExtractedStoreData(BaseModel):
     address: Optional[str] = None
     city: Optional[str] = None
     state: Optional[str] = None
-    country: Optional[str] = None  # Non-defaulting: None if not printed on invoice
+    country: Optional[str] = None
+    country_source: str = "none"  # "extracted" | "defaulted" | "none"
     pin: Optional[str] = None
     email_id: Optional[str] = None
     phone_no: Optional[str] = None
@@ -178,6 +180,7 @@ class StoreResponse(BaseModel):
     city: Optional[str] = None
     state: Optional[str] = None
     country: Optional[str] = None
+    country_source: Optional[str] = None
     pin: Optional[str] = None
     email_id: Optional[str] = None
     phone_no: Optional[str] = None
@@ -318,9 +321,9 @@ flowchart TD
 ### 4.5 Store Review, Validation & Approval Lifecycle
 
 #### State Machine:
-- **`pending`**: Initial state upon OCR extraction. Awaiting human verification of address and entry of missing fields (e.g., Mobile No, Country).
+- **`pending`**: Initial state upon OCR extraction. Awaiting human verification of address and other available details; Country defaults to India and Mobile No is optional.
 - **`needs_review`**: Flagged when duplicate ambiguity or conflicting GSTINs exist.
-- **`approved`**: Verified by operator. All 5 mandatory fields (`Full Name*`, `Address*`, `State*`, `Country*`, `Mobile No*`) are validated. Only approved stores can be exported.
+- **`approved`**: Verified by operator. The 4 mandatory fields (`Full Name`, `Address`, `State`, `Country`) are valid. A provided Mobile No must contain exactly 10 numeric digits. Only approved stores can be exported.
 
 #### Validation Rule Specification:
 ```python
@@ -356,12 +359,11 @@ def validate_store_record(store: Store) -> Dict[str, Any]:
         statuses["country"] = "missing"
         blocking_fields.append("country")
 
-    # 5. Mobile No* (Col I: Max 10, Numeric)
-    if store.mobile_no and re.match(r"^[6-9]\d{9}$", store.mobile_no.strip()):
-        statuses["mobile_no"] = "valid"
-    else:
-        statuses["mobile_no"] = "missing"
-        blocking_fields.append("mobile_no")
+    # Mobile No is optional; validate it only when present.
+    if store.mobile_no:
+        statuses["mobile_no"] = (
+            "valid" if re.fullmatch(r"[0-9]{10}", store.mobile_no) else "invalid"
+        )
 
     return {"statuses": statuses, "blocking_fields": blocking_fields, "is_approvable": len(blocking_fields) == 0}
 ```
@@ -377,12 +379,13 @@ def validate_store_record(store: Store) -> Dict[str, Any]:
 - **Workflow**:
   1. Clones `reference/cust.xlsx` to `data/storage/store_exports/Export_ClientImport_<timestamp>_<id[:8]>.xlsx` via `StorageService`.
   2. Verifies sheet `Client Import` and 18 expected header labels matching template gold master.
-  3. Validates store eligibility (`approved`, non-conflicting GSTIN, all 5 mandatory fields present, 10-digit mobile, valid invoice link).
+  3. Validates store eligibility (`approved`, non-conflicting GSTIN, all 4 mandatory fields present, optional 10-digit mobile, valid invoice link).
   4. Writes approved rows starting at Row 2.
   5. Maps operator-selected document number and document type from `linked_invoices` (or falls back to primary linked invoice).
   6. Sets explicit cell types:
      - Text cells: Full Name, Address, City, State, Country, Email, PAN, GSTIN, Document Type, Document No.
-     - Numeric cells: PIN, Phone No, Mobile No, Opening Balance, Credit Limit.
+     - Mobile No is an optional text cell, blank when unavailable and formatted as text to preserve leading zeros.
+     - Numeric cells: Opening Balance, Credit Limit.
   7. Creates `StoreExportBatch` record and links exported stores in `StoreExportItem` for audit traceability.
 - **REST Endpoints**:
   - `POST /api/export/stores/preview`: Previews eligible vs blocked stores with mapped values and blocking reasons.

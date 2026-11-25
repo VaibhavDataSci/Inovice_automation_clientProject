@@ -22,8 +22,9 @@ from backend.app.services.ocr.base import ExtractedStoreData
 
 logger = logging.getLogger("invoice_automation.store_repo")
 
-# Mandatory fields that must be non-empty before approval
-MANDATORY_APPROVAL_FIELDS = ["full_name", "address", "state", "country", "mobile_no"]
+# No mandatory fields block approval — the client completes missing data in Excel.
+# Only mobile_no format is validated when present.
+MANDATORY_APPROVAL_FIELDS: List[str] = []
 
 
 def _normalise(name: Optional[str]) -> str:
@@ -34,10 +35,7 @@ def _normalise(name: Optional[str]) -> str:
 
 
 def _mobile_valid(mobile: Optional[str]) -> bool:
-    if not mobile:
-        return False
-    digits = "".join(c for c in mobile if c.isdigit())
-    return len(digits) == 10
+    return bool(mobile and re.fullmatch(r"[0-9]{10}", mobile))
 
 
 def validate_store_for_approval(store: Store) -> List[str]:
@@ -47,10 +45,9 @@ def validate_store_for_approval(store: Store) -> List[str]:
         val = getattr(store, field, None)
         if not val or (isinstance(val, str) and not val.strip()):
             blocking.append(field)
-    # Extra: mobile_no must be exactly 10 digits
+    # mobile_no is optional — but if present, must be exactly 10 digits
     if store.mobile_no and not _mobile_valid(store.mobile_no):
-        if "mobile_no" not in blocking:
-            blocking.append("mobile_no")
+        blocking.append("mobile_no")
     return blocking
 
 
@@ -185,7 +182,12 @@ class StoreRepository:
                 address=extracted.address,
                 city=extracted.city,
                 state=extracted.state,
-                country=extracted.country,  # Non-defaulting
+                country=extracted.country or "India",
+                country_source=(
+                    extracted.country_source
+                    if extracted.country_source in {"extracted", "defaulted"}
+                    else "extracted" if extracted.country else "defaulted"
+                ),
                 pin=extracted.pin,
                 email_id=extracted.email_id,
                 phone_no=extracted.phone_no,
@@ -247,7 +249,6 @@ class StoreRepository:
             "address": extracted.address,
             "city": extracted.city,
             "state": extracted.state,
-            "country": extracted.country,
             "pin": extracted.pin,
             "email_id": extracted.email_id,
             "phone_no": extracted.phone_no,
@@ -256,6 +257,20 @@ class StoreRepository:
         for attr, val in field_map.items():
             if val and (not skip_non_null or not getattr(store, attr)):
                 setattr(store, attr, val)
+
+        country_source = store.country_source or "none"
+        if extracted.country and (
+            not store.country or country_source == "defaulted"
+        ):
+            store.country = extracted.country
+            store.country_source = (
+                extracted.country_source
+                if extracted.country_source in {"extracted", "defaulted"}
+                else "extracted"
+            )
+        elif not store.country:
+            store.country = "India"
+            store.country_source = "defaulted"
 
     # -----------------------------------------------------------------------
     # List / Get
@@ -287,6 +302,11 @@ class StoreRepository:
         for field, val in updates.items():
             if field in allowed:
                 setattr(store, field, val)
+                if field == "country":
+                    store.country_source = "manual" if val else "none"
+                    confidences = dict(store.field_confidences or {})
+                    confidences.pop("country", None)
+                    store.field_confidences = confidences
 
         # Keep normalised name in sync
         if "full_name" in updates and updates["full_name"]:

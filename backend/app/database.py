@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 from typing import Generator
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
 from backend.app.config import get_settings
 
@@ -28,6 +28,28 @@ else:
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
+
+
+def migrate_store_country_defaults(bind) -> None:
+    """Add country provenance and default legacy blank store countries safely."""
+    with bind.begin() as connection:
+        columns = {
+            column["name"] for column in inspect(connection).get_columns("stores")
+        }
+        if "country_source" not in columns:
+            connection.execute(
+                text("ALTER TABLE stores ADD COLUMN country_source VARCHAR(20)")
+            )
+
+        connection.execute(
+            text(
+                """
+                UPDATE stores
+                SET country = 'India', country_source = 'defaulted'
+                WHERE country IS NULL OR TRIM(country) = ''
+                """
+            )
+        )
 
 
 def get_db() -> Generator[Session, None, None]:

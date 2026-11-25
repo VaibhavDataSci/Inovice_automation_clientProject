@@ -48,9 +48,11 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
 - [x] **PAN provenance tracking** (`test_pan_provenance_tracking`):
   - Page 4 (Shree Vari Enterprises): PAN `AABFS8390L` with `pan_source = "extracted"`.
   - Pages 1–3, 5–10: `pan_source = "derived_from_gstin"`.
-- [x] **Country non-defaulting** (`test_country_non_defaulting`):
-  - Page 7 (Wood India Trading Company): `country = "India"` (explicitly printed).
-  - All other pages: `country = None` (not defaulted).
+- [x] **Country defaulting and provenance** (`test_country_defaults_to_india_with_provenance`):
+  - Page 7 (Wood India Trading Company): `country = "India"` with `country_source = "extracted"`.
+  - All other pages: `country = "India"` with `country_source = "defaulted"` and no OCR country confidence.
+- [x] **Supplier mobile extraction** (`test_mobile_is_extracted_from_supplier_not_buyer`):
+  - Extract a supplier-side mobile number and ensure the buyer's mobile number is not used.
 - [x] **All 10 pages extracted** (`test_all_ten_pages_extracted`):
   - `len(extracted_pages) == 10`.
 
@@ -67,9 +69,8 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
   - Verify `is_manually_edited` flag is set (`test_patch_store_marks_manually_edited`).
   - Verify manually edited fields are not overwritten by subsequent OCR runs (`test_manually_edited_store_not_overwritten`).
 - [x] **Approval Gating** (`tests/test_stores.py::TestStoreAPI::test_approve_store_missing_mandatory_fields_returns_422`):
-  - Attempting to approve a store with missing `Full Name`, `Address`, `State`, `Country`, or `Mobile No` is rejected with HTTP 422 and returns blocking fields.
-  - Supplying missing `Mobile No` (10 digits) and `Country` enables successful approval (`test_approve_store_success`).
-  - Mobile numbers with invalid formats (< 10 digits) are blocked (`test_validate_invalid_mobile_format`).
+  - Approval requires Full Name, Address, State, and Country only; a blank Mobile No does not block approval.
+  - An optional Mobile No is rejected unless it contains exactly 10 numeric digits.
 - [x] **Optimistic Concurrency**:
   - `PATCH /api/stores/{id}` validates `expected_updated_at` against current record timestamp, preventing concurrent overwrite conflicts.
 
@@ -83,11 +84,12 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
 - [x] **Field Mapping Accuracy** (`tests/test_store_export.py::TestFieldMapping`):
   - All 18 columns mapped correctly to matching template headers.
   - Optional fields left blank (`None`) when unavailable.
-  - Country non-defaulting policy verified (missing country remains blank, not "India").
+  - Country defaulting and provenance verified by extraction/repository tests; Store export maps the persisted value.
 - [x] **Export Eligibility & Uniqueness** (`tests/test_store_export.py::TestExportEligibility`, `TestMultiStoreExport`):
   - Only approved stores are exported; unapproved stores are blocked.
-  - Missing mandatory fields (Full Name, Address, State, Country, Mobile No) block export.
-  - Invalid mobile format (< 10 digits) blocks export.
+  - Missing mandatory fields (Full Name, Address, State, Country) block export.
+  - Blank Mobile No exports as a blank cell; malformed present values block export.
+  - Mobile No text formatting preserves leading zeros.
   - Unresolved `conflicting_gstin` blocks export.
   - Attempting export with 0 eligible stores raises `ValueError` / returns HTTP 422.
   - Each approved supplier entity appears exactly once in the export workbook.
@@ -103,6 +105,11 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
   - `StoreExportBatch` and `StoreExportItem` records persist in database.
 - [x] **Product Export Regression Guard** (`tests/test_store_export.py::TestProductExportRegressionGuard`):
   - Product Master Data template (`reference/Product_Master_Data.xlsx`) remains unaltered with exactly 29 columns and sheet `Item Import`.
+- [x] **Post-export Mobile No edit and history preservation**:
+  - Reopen an approved/exported store, add a mobile number without re-uploading the invoice, approve and export again.
+  - The second export includes the value, the original export remains byte-for-byte unchanged, and no duplicate Store is created.
+- [x] **Legacy Store country migration**:
+  - A blank Country is defaulted to India/provenance `defaulted`; existing populated country values remain unchanged.
 
 ### E. Cross-Track Regression Test (Phase 6 — COMPLETED)
 - [x] **Phase 2 prototype baseline**: `.venv/bin/pytest -q` → **113 passed, 0 failed**.

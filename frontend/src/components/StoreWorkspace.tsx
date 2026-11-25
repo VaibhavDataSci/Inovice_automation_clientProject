@@ -86,11 +86,10 @@ function DuplicateBadge({ status, note }: { status: string; note?: string | null
   return (
     <span
       title={note ?? ''}
-      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold border ${
-        isConflict
-          ? 'bg-rose-50 text-rose-700 border-rose-200'
-          : 'bg-amber-50 text-amber-700 border-amber-200'
-      }`}
+      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold border ${isConflict
+        ? 'bg-rose-50 text-rose-700 border-rose-200'
+        : 'bg-amber-50 text-amber-700 border-amber-200'
+        }`}
     >
       <Layers className="w-3 h-3" />
       {isConflict ? 'Conflicting GSTIN' : 'Suspected Duplicate'}
@@ -228,15 +227,14 @@ function EditableField({
           onChange={(e) => onChange(e.target.value)}
           maxLength={maxLength}
           placeholder={placeholder ?? `Enter ${label.toLowerCase()}`}
-          className={`w-full text-sm rounded-lg border px-3 py-2 pr-8 outline-none transition focus:ring-2 ${
-            isInvalid
-              ? 'border-rose-300 bg-rose-50/50 text-rose-900 focus:ring-rose-200'
-              : isDirty
+          className={`w-full text-sm rounded-lg border px-3 py-2 pr-8 outline-none transition focus:ring-2 ${isInvalid
+            ? 'border-rose-300 bg-rose-50/50 text-rose-900 focus:ring-rose-200'
+            : isDirty
               ? 'border-indigo-400 bg-indigo-50/30 text-indigo-950 focus:ring-indigo-200'
               : isEmpty
-              ? 'border-amber-200 bg-amber-50/20 text-slate-700 focus:ring-amber-200'
-              : 'border-slate-200 bg-white text-slate-900 focus:ring-indigo-100'
-          }`}
+                ? 'border-amber-200 bg-amber-50/20 text-slate-700 focus:ring-amber-200'
+                : 'border-slate-200 bg-white text-slate-900 focus:ring-indigo-100'
+            }`}
         />
         <div className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
           {isInvalid ? (
@@ -280,11 +278,10 @@ function StoreCard({
   return (
     <div
       onClick={onSelect}
-      className={`rounded-xl border p-4 transition cursor-pointer flex flex-col gap-2.5 ${
-        isSelected
-          ? 'border-indigo-600 bg-indigo-50/30 shadow-sm ring-1 ring-indigo-600'
-          : 'border-slate-200 bg-white hover:border-indigo-300 hover:shadow-md'
-      }`}
+      className={`rounded-xl border p-4 transition cursor-pointer flex flex-col gap-2.5 ${isSelected
+        ? 'border-indigo-600 bg-indigo-50/30 shadow-sm ring-1 ring-indigo-600'
+        : 'border-slate-200 bg-white hover:border-indigo-300 hover:shadow-md'
+        }`}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex-1 min-w-0">
@@ -316,8 +313,8 @@ function StoreCard({
             {store.mobile_no}
           </span>
         ) : (
-          <span className="flex items-center gap-1 text-rose-600 font-medium">
-            <Phone className="w-3 h-3" /> Mobile missing*
+          <span className="flex items-center gap-1 text-slate-400">
+            <Phone className="w-3 h-3" /> Mobile: N/A
           </span>
         )}
 
@@ -329,8 +326,8 @@ function StoreCard({
         )}
 
         {!store.country && (
-          <span className="flex items-center gap-1 text-rose-600 font-medium">
-            <MapPin className="w-3 h-3" /> Country missing*
+          <span className="flex items-center gap-1 text-slate-400">
+            <MapPin className="w-3 h-3" /> Country: defaulted
           </span>
         )}
       </div>
@@ -342,8 +339,8 @@ function StoreCard({
           {store.linked_invoices.length} invoice{store.linked_invoices.length !== 1 ? 's' : ''}
         </span>
         {store.review_status !== 'approved' && missingCount > 0 ? (
-          <span className="text-xs font-semibold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-100">
-            {missingCount} mandatory field{missingCount > 1 ? 's' : ''} needed
+          <span className="text-xs font-semibold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-100">
+            {missingCount} field{missingCount > 1 ? 's' : ''} to fix
           </span>
         ) : store.review_status === 'approved' ? (
           <span className="text-xs font-semibold text-emerald-600 flex items-center gap-1">
@@ -591,11 +588,10 @@ function StoreDetailPanel({
       {/* Banner */}
       {banner && (
         <div
-          className={`px-5 py-2.5 text-xs font-semibold flex items-center gap-2 ${
-            banner.type === 'success'
-              ? 'bg-emerald-50 text-emerald-800 border-b border-emerald-100'
-              : 'bg-rose-50 text-rose-800 border-b border-rose-100'
-          }`}
+          className={`px-5 py-2.5 text-xs font-semibold flex items-center gap-2 ${banner.type === 'success'
+            ? 'bg-emerald-50 text-emerald-800 border-b border-emerald-100'
+            : 'bg-rose-50 text-rose-800 border-b border-rose-100'
+            }`}
         >
           {banner.type === 'success' ? (
             <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
@@ -687,11 +683,10 @@ function StoreDetailPanel({
               {store.linked_invoices.map((lnk) => (
                 <div
                   key={lnk.id}
-                  className={`flex items-center justify-between p-3 rounded-lg border text-xs gap-3 transition ${
-                    lnk.is_primary
-                      ? 'border-indigo-300 bg-indigo-50/50 shadow-2xs'
-                      : 'border-slate-200 bg-white hover:border-slate-300'
-                  }`}
+                  className={`flex items-center justify-between p-3 rounded-lg border text-xs gap-3 transition ${lnk.is_primary
+                    ? 'border-indigo-300 bg-indigo-50/50 shadow-2xs'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <input
@@ -752,7 +747,7 @@ function StoreDetailPanel({
               isDirty={dirty.has('full_name')}
               onChange={(v) => setField('full_name', v)}
               confidence={getConfidence('full_name')}
-              isMandatory={true}
+              isMandatory={false}
               maxLength={50}
               placeholder="e.g. KRISHNA WOODLAM"
             />
@@ -801,7 +796,7 @@ function StoreDetailPanel({
               isDirty={dirty.has('address')}
               onChange={(v) => setField('address', v)}
               confidence={getConfidence('address')}
-              isMandatory={true}
+              isMandatory={false}
               maxLength={200}
               placeholder="Street address, building, premises"
             />
@@ -840,7 +835,7 @@ function StoreDetailPanel({
                 isDirty={dirty.has('state')}
                 onChange={(v) => setField('state', v)}
                 confidence={getConfidence('state')}
-                isMandatory={true}
+                isMandatory={false}
                 maxLength={50}
                 placeholder="State / Union Territory"
               />
@@ -852,10 +847,18 @@ function StoreDetailPanel({
                 isDirty={dirty.has('country')}
                 onChange={(v) => setField('country', v)}
                 confidence={getConfidence('country')}
-                isMandatory={true}
+                isMandatory={false}
                 maxLength={50}
-                placeholder="Must be entered (e.g. India)"
-                hint="Not defaulted to India. Operator must enter if on invoice."
+                placeholder="e.g. India"
+                hint={
+                  store.country_source === 'extracted'
+                    ? 'Extracted from invoice text.'
+                    : store.country_source === 'defaulted'
+                      ? 'Auto-defaulted to India (not found on invoice). Editable.'
+                      : store.country_source === 'manual'
+                        ? 'Manually entered by operator.'
+                        : 'Defaults to India when not on invoice.'
+                }
               />
             </div>
           </div>
@@ -875,10 +878,10 @@ function StoreDetailPanel({
               isDirty={dirty.has('mobile_no')}
               onChange={(v) => setField('mobile_no', v)}
               confidence={getConfidence('mobile_no')}
-              isMandatory={true}
+              isMandatory={false}
               maxLength={10}
-              placeholder="10-digit mobile number"
-              hint="Mandatory for Client Import. Must be exactly 10 digits."
+              placeholder="10-digit mobile number (optional)"
+              hint="Optional. If entered, must be exactly 10 digits."
             />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -959,19 +962,18 @@ function StoreDetailPanel({
           </div>
         )}
 
-        {/* Blocking Fields Alert Box */}
+        {/* Blocking Fields Alert Box — only shows if mobile_no format is invalid */}
         {store.blocking_fields.length > 0 && store.review_status !== 'approved' && (
-          <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-xs">
-            <p className="font-bold text-rose-800 mb-1.5 flex items-center gap-1.5">
-              <AlertTriangle className="w-4 h-4 text-rose-600" />
-              Approval Gated — Required fields missing or invalid:
+          <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs">
+            <p className="font-bold text-amber-800 mb-1.5 flex items-center gap-1.5">
+              <AlertTriangle className="w-4 h-4 text-amber-600" />
+              Fix before approving:
             </p>
-            <ul className="list-disc list-inside text-rose-700 space-y-0.5 ml-1">
+            <ul className="list-disc list-inside text-amber-700 space-y-0.5 ml-1">
               {store.blocking_fields.map((f) => (
                 <li key={f} className="capitalize">
                   {f.replace(/_/g, ' ')}
                   {f === 'mobile_no' ? ' (must be 10 numeric digits)' : ''}
-                  {f === 'country' ? ' (cannot be defaulted to India)' : ''}
                 </li>
               ))}
             </ul>
@@ -1011,8 +1013,8 @@ function StoreDetailPanel({
                 dirty.size > 0
                   ? 'Please save changes first'
                   : store.blocking_fields.length > 0
-                  ? 'Complete all mandatory fields before approval'
-                  : 'Approve store profile for export'
+                    ? 'Fix invalid fields before approval'
+                    : 'Approve store profile for export'
               }
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm transition"
             >
@@ -1107,21 +1109,19 @@ export default function StoreWorkspace() {
           <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-100">
             <button
               onClick={() => setSubTab('review')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition ${
-                subTab === 'review'
-                  ? 'bg-white text-indigo-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition ${subTab === 'review'
+                ? 'bg-white text-indigo-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+                }`}
             >
               Review & Verification
             </button>
             <button
               onClick={() => setSubTab('export')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition flex items-center gap-1.5 ${
-                subTab === 'export'
-                  ? 'bg-white text-indigo-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition flex items-center gap-1.5 ${subTab === 'export'
+                ? 'bg-white text-indigo-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+                }`}
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
               Excel Export (cust.xlsx)
@@ -1162,19 +1162,17 @@ export default function StoreWorkspace() {
               <button
                 key={tab.key}
                 onClick={() => setSelectedStatus(tab.key)}
-                className={`flex items-center gap-2 px-4 py-3 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
-                  selectedStatus === tab.key
-                    ? 'border-indigo-600 text-indigo-700 bg-white'
-                    : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-white/60'
-                }`}
+                className={`flex items-center gap-2 px-4 py-3 text-xs font-semibold border-b-2 transition whitespace-nowrap ${selectedStatus === tab.key
+                  ? 'border-indigo-600 text-indigo-700 bg-white'
+                  : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  }`}
               >
                 {tab.label}
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                    selectedStatus === tab.key
-                      ? 'bg-indigo-100 text-indigo-800'
-                      : 'bg-slate-200/80 text-slate-600'
-                  }`}
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${selectedStatus === tab.key
+                    ? 'bg-indigo-100 text-indigo-800'
+                    : 'bg-slate-200/80 text-slate-600'
+                    }`}
                 >
                   {tab.count}
                 </span>
@@ -1202,18 +1200,16 @@ export default function StoreWorkspace() {
             <div className="flex-1 flex overflow-hidden min-h-[580px]">
               {/* Supplier Master Cards List */}
               <div
-                className={`overflow-y-auto p-5 transition-all ${
-                  selectedStore
-                    ? 'w-full md:w-96 border-r border-slate-200 flex-shrink-0'
-                    : 'w-full'
-                }`}
+                className={`overflow-y-auto p-5 transition-all ${selectedStore
+                  ? 'w-full md:w-96 border-r border-slate-200 flex-shrink-0'
+                  : 'w-full'
+                  }`}
               >
                 <div
-                  className={`grid gap-3.5 ${
-                    selectedStore
-                      ? 'grid-cols-1'
-                      : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
-                  }`}
+                  className={`grid gap-3.5 ${selectedStore
+                    ? 'grid-cols-1'
+                    : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+                    }`}
                 >
                   {stores.map((s) => (
                     <StoreCard

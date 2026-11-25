@@ -84,15 +84,17 @@ Both tracks share the same upload interface, PDF storage, deduplication, and OCR
 - **City** (Max 50 Chars): Extracted from address lines or PIN directory. Optional.
 - **State** (Max 50 Chars): Extracted from address or mapped from GSTIN state code (e.g., `33` $\rightarrow$ `Tamil Nadu`). Mandatory in template (`*`).
 - **Country** (Max 50 Chars):
-  - **Clarification Rule**: Do **NOT** automatically populate "India" merely because the template identifies it as a default.
-  - Follow the core extraction rule: unavailable information remains blank.
-  - If the printed invoice explicitly mentions "India", extract it. Otherwise, leave it blank in extraction and require operator review/entry before approval. Mandatory in template (`*`).
+  - If the supplier invoice explicitly states a country, preserve that extracted value and mark its provenance as `extracted`.
+  - Otherwise, default Country to `India` and mark its provenance as `defaulted`, not OCR-extracted.
+  - Operators can edit Country; mark operator-entered values as `manual` and never overwrite them with later OCR.
+  - On startup, update legacy Store records with blank Country to `India` and `defaulted`, without changing populated values.
 - **PIN** (Max 6 Chars, Numeric): 6-digit postal code. Optional.
 - **Email ID** (Max 50 Chars): Supplier contact email if present. Optional.
 - **Phone No** (Max 12 Chars, Numeric): Landline telephone number. Optional.
 - **Mobile No** (Max 10 Chars, Numeric):
-  - 10-digit mobile number. Mandatory in template (`*`).
-  - **No Fabrication**: If the physical invoice lacks a mobile number, leave blank in extraction and flag for operator manual entry during review.
+  - Extract a supplier mobile number only when printed on the supplier portion of the invoice. Never use the buyer's number.
+  - If unavailable, leave blank. Mobile No is optional for review, approval, and export.
+  - If entered or extracted, it must contain exactly 10 numeric digits. Preserve it as text in Excel, including leading zeros.
 - **PAN No.** (Max 10 Chars):
   - **Clarification Rule**:
     1. Extract PAN directly when printed on the invoice (label source: `extracted`).
@@ -124,14 +126,20 @@ Both tracks share the same upload interface, PDF storage, deduplication, and OCR
 - Store records have their own dedicated review workspace and approval lifecycle (`pending`, `reviewed`, `approved`).
 - Product and Store lifecycles are completely decoupled:
   - An invoice's products can be approved and exported while its store details are still pending review (or vice versa).
-- **Mandatory Fields for Store Approval**:
-  - `Full Name*`, `Address*`, `State*`, `Country*`, `Mobile No*`.
-  - Approval is blocked (HTTP 422) if any of these 5 fields is missing.
+- **Direct Store Excel Export Policy (Updated 2026-11-25)**:
+  - The client completes and corrects missing supplier information directly inside Excel.
+  - Mandatory-field blocking for store approval and export has been removed for `Address`, `State`, `Country`, `Mobile No`, and `Full Name`.
+  - Incomplete supplier records can be approved and directly exported into `cust.xlsx`.
+  - If a Mobile No is present, it must still be validated to contain exactly 10 numeric digits.
+  - If Full Name cannot be extracted, it is flagged for operator attention, but does not prevent export if the operator chooses to export.
+  - Unresolved conflicting GSTIN records continue to be blocked from export.
+- **Post-export editing**: Reopen an approved Store to edit fields and re-approve it. A subsequent export creates a new batch and file; prior batches and files remain immutable. The existing Store and invoice associations are reused.
 
 ### 6. Store Excel Export Contract (`cust.xlsx`)
 - Authoritative template: `reference/cust.xlsx`.
 - Exact worksheet name: `Client Import`.
 - Exactly 18 columns (A through R), preserving exact headers, line breaks, character constraints, and column formatting.
+- Exported cells remain editable and unprotected.
 - Only approved unique store records are exported.
 - Each unique supplier appears exactly once in the export workbook.
 
@@ -139,5 +147,5 @@ Both tracks share the same upload interface, PDF storage, deduplication, and OCR
 
 ## Out of Scope
 - Direct API push into proprietary client ERP/accounting software.
-- Fabricating phone numbers, email addresses, or default countries.
+- Inventing contact details or unsupported country values; the approved `India` default remains in scope.
 - Merging Product and Store data into a single combined worksheet.

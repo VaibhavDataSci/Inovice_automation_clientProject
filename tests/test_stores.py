@@ -15,8 +15,9 @@ Covers:
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import inspect
+from sqlalchemy import create_engine, inspect, text
 
+from backend.app.database import migrate_store_country_defaults
 from backend.app.models.store import Store, StoreInvoiceLink
 from backend.app.models.invoice import Invoice
 from backend.app.services.store_repository import (
@@ -39,7 +40,7 @@ def _store_data(**kwargs) -> ExtractedStoreData:
         address="123 MG Road, Coimbatore",
         city="Coimbatore",
         state="Tamil Nadu",
-        country=None,            # Not on invoice → stays blank
+        country=None,            # No invoice country; repository applies the India default
         pin="641001",
         gstin="33AADCS1234A1Z5",
         pan_no="AADCS1234A",
@@ -94,6 +95,39 @@ class TestDatabaseSchema:
         ]:
             assert expected in cols, f"Missing column: {expected}"
 
+    def test_existing_blank_country_is_defaulted_without_overwriting_values(self, tmp_path):
+        engine = create_engine(f"sqlite:///{tmp_path / 'legacy_stores.db'}")
+        try:
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "CREATE TABLE stores "
+                        "(id VARCHAR(36) PRIMARY KEY, country VARCHAR(50))"
+                    )
+                )
+                connection.execute(
+                    text(
+                        "INSERT INTO stores (id, country) VALUES "
+                        "('blank-country', NULL), ('existing-country', 'Canada')"
+                    )
+                )
+
+            migrate_store_country_defaults(engine)
+            migrate_store_country_defaults(engine)
+
+            with engine.connect() as connection:
+                rows = {
+                    row.id: (row.country, row.country_source)
+                    for row in connection.execute(
+                        text("SELECT id, country, country_source FROM stores")
+                    )
+                }
+
+            assert rows["blank-country"] == ("India", "defaulted")
+            assert rows["existing-country"] == ("Canada", None)
+        finally:
+            engine.dispose()
+
 
 # ---------------------------------------------------------------------------
 # 2. StoreRepository — upsert and deduplication
@@ -109,12 +143,39 @@ class TestStoreRepositoryUpsert:
         assert store.gstin == "33AADCS1234A1Z5"
         assert store.review_status == "pending"
 
-    def test_country_not_defaulted(self, test_db_session):
-        """Country must remain None when not present on the invoice."""
+    def test_country_defaulted_to_india(self, test_db_session):
+        """Country must default to India when not present on the invoice."""
         inv = _make_invoice(test_db_session, "inv-002")
         repo = StoreRepository(test_db_session)
         store = repo.upsert_from_extraction(_store_data(country=None), inv.id)
-        assert store.country is None
+        assert store.country == "India"
+        assert store.country_source == "defaulted"
+
+    def test_extracted_country_keeps_extracted_provenance(self, test_db_session):
+        inv = _make_invoice(test_db_session, "inv-country-extracted")
+        store = StoreRepository(test_db_session).upsert_from_extraction(
+            _store_data(country="India", country_source="extracted"), inv.id
+        )
+        assert store.country == "India"
+        assert store.country_source == "extracted"
+
+    def test_manually_changed_country_is_not_overwritten_by_later_extraction(
+        self, test_db_session
+    ):
+        inv1 = _make_invoice(test_db_session, "inv-country-manual-1")
+        inv2 = _make_invoice(test_db_session, "inv-country-manual-2")
+        repo = StoreRepository(test_db_session)
+        store = repo.upsert_from_extraction(_store_data(country=None), inv1.id)
+
+        repo.update_store(store, {"country": "Sri Lanka"})
+        test_db_session.commit()
+        assert store.country_source == "manual"
+
+        repo.upsert_from_extraction(
+            _store_data(country="India", country_source="extracted"), inv2.id
+        )
+        assert store.country == "Sri Lanka"
+        assert store.country_source == "manual"
 
     def test_pan_provenance_extracted(self, test_db_session):
         inv = _make_invoice(test_db_session, "inv-003")
@@ -208,15 +269,18 @@ class TestValidation:
         repo = StoreRepository(db)
         return repo.upsert_from_extraction(_store_data(**overrides), inv.id)
 
-    def test_validate_missing_country(self, test_db_session):
+    def test_validate_country_defaulted_not_blocking(self, test_db_session):
+        """Country defaults to India so should not block approval."""
         store = self._make_store(test_db_session, country=None)
+        # Country defaults to India via repository
         blocking = validate_store_for_approval(store)
-        assert "country" in blocking
+        assert "country" not in blocking
 
-    def test_validate_missing_mobile(self, test_db_session):
-        store = self._make_store(test_db_session, mobile_no=None)
+    def test_validate_missing_mobile_not_blocking(self, test_db_session):
+        """Missing mobile_no should NOT block approval (optional field)."""
+        store = self._make_store(test_db_session, mobile_no=None, country="India")
         blocking = validate_store_for_approval(store)
-        assert "mobile_no" in blocking
+        assert "mobile_no" not in blocking
 
     def test_validate_invalid_mobile_format(self, test_db_session):
         store = self._make_store(test_db_session, mobile_no="123")  # < 10 digits
@@ -232,7 +296,8 @@ class TestValidation:
     def test_compute_validation_statuses_missing(self, test_db_session):
         store = self._make_store(test_db_session, country=None, mobile_no=None)
         statuses = compute_validation_statuses(store)
-        assert statuses["country"] == "missing"
+        assert statuses["country"] == "ok"
+        # mobile is optional — missing is expected
         assert statuses["mobile_no"] == "missing"
 
     def test_compute_validation_statuses_ok(self, test_db_session):
@@ -337,28 +402,43 @@ class TestStoreAPI:
 
     # -- POST /api/stores/{id}/approve --
 
-    def test_approve_store_missing_mandatory_fields_returns_422(
+    def test_approve_store_missing_fields_succeeds(
         self, client: TestClient, test_db_session
     ):
         inv = _make_invoice(test_db_session, "api-inv-007")
         repo = StoreRepository(test_db_session)
+        # Missing fields do not block approval; the client completes them in Excel
         store = repo.upsert_from_extraction(
-            _store_data(country=None, mobile_no=None), inv.id
-        )
-        resp = client.post(f"/api/stores/{store.id}/approve")
-        assert resp.status_code == 422
-        body = resp.json()
-        assert "blocking_fields" in body or "detail" in body
-
-    def test_approve_store_success(self, client: TestClient, test_db_session):
-        inv = _make_invoice(test_db_session, "api-inv-008")
-        repo = StoreRepository(test_db_session)
-        store = repo.upsert_from_extraction(
-            _store_data(country="India", mobile_no="9876543210"), inv.id
+            _store_data(full_name=None, address=None), inv.id
         )
         resp = client.post(f"/api/stores/{store.id}/approve")
         assert resp.status_code == 200
         assert resp.json()["review_status"] == "approved"
+
+    def test_approve_store_invalid_mobile_returns_422(
+        self, client: TestClient, test_db_session
+    ):
+        inv = _make_invoice(test_db_session, "api-inv-007-invalid-mob")
+        repo = StoreRepository(test_db_session)
+        store = repo.upsert_from_extraction(
+            _store_data(mobile_no="12345"), inv.id
+        )
+        resp = client.post(f"/api/stores/{store.id}/approve")
+        assert resp.status_code == 422
+        body = resp.json()
+        assert "mobile_no" in body["detail"]["blocking_fields"]
+
+    def test_approve_store_success(self, client: TestClient, test_db_session):
+        inv = _make_invoice(test_db_session, "api-inv-008")
+        repo = StoreRepository(test_db_session)
+        # mobile_no is now optional; country defaults to India
+        store = repo.upsert_from_extraction(
+            _store_data(country="India", mobile_no=None), inv.id
+        )
+        resp = client.post(f"/api/stores/{store.id}/approve")
+        assert resp.status_code == 200
+        assert resp.json()["review_status"] == "approved"
+        assert "mobile_no" not in resp.json()["blocking_fields"]
 
     def test_approve_store_not_found(self, client: TestClient):
         resp = client.post("/api/stores/nonexistent/approve")
@@ -370,7 +450,7 @@ class TestStoreAPI:
         inv = _make_invoice(test_db_session, "api-inv-009")
         repo = StoreRepository(test_db_session)
         store = repo.upsert_from_extraction(
-            _store_data(country="India", mobile_no="9876543210"), inv.id
+            _store_data(country="India", mobile_no=None), inv.id
         )
         client.post(f"/api/stores/{store.id}/approve")
         resp = client.post(f"/api/stores/{store.id}/reopen")
@@ -655,22 +735,29 @@ class TestPhase4ReviewAndValidation:
         )
         assert resp2.status_code == 422
 
-        # Accept valid 10-digit mobile
+        # Reject non-numeric characters even when ten digits are present.
         resp3 = client.patch(
             f"/api/stores/{store.id}",
-            json={"mobile_no": "9876543210", "expected_updated_at": store.updated_at.isoformat()},
+            json={"mobile_no": "9876543210x", "expected_updated_at": store.updated_at.isoformat()},
         )
-        assert resp3.status_code == 200
-        assert resp3.json()["mobile_no"] == "9876543210"
+        assert resp3.status_code == 422
 
-    def test_approval_blocked_explains_all_missing_mandatory_fields(
+        # Accept valid 10-digit mobile
+        resp4 = client.patch(
+            f"/api/stores/{store.id}",
+            json={"mobile_no": "0123456789", "expected_updated_at": store.updated_at.isoformat()},
+        )
+        assert resp4.status_code == 200
+        assert resp4.json()["mobile_no"] == "0123456789"
+
+    def test_approval_blocked_by_invalid_mobile_format(
         self, client: TestClient, test_db_session
     ):
         inv = _make_invoice(test_db_session, "p4-inv-005")
         repo = StoreRepository(test_db_session)
-        # Missing country and mobile_no
+        # Missing full_name and address do NOT block approval; only invalid mobile blocks
         store = repo.upsert_from_extraction(
-            _store_data(country=None, mobile_no=None), inv.id
+            _store_data(full_name=None, address=None, mobile_no="987"), inv.id
         )
         test_db_session.commit()
 
@@ -678,8 +765,9 @@ class TestPhase4ReviewAndValidation:
         assert resp.status_code == 422
         body = resp.json()
         blocking = body["detail"]["blocking_fields"]
-        assert "country" in blocking
         assert "mobile_no" in blocking
+        assert "full_name" not in blocking
+        assert "address" not in blocking
 
     def test_manual_correction_preservation_across_ocr(
         self, client: TestClient, test_db_session

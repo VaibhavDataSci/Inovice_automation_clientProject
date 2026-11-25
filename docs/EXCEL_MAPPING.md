@@ -60,15 +60,15 @@ This document defines the field-level transformation contracts for the two indep
 
 | Pos | Excel Col | Exact Header in Template | Target Field (`Store`) | Transformation & Data Type Rule | Extraction / Review Rule | Mandatory? |
 | :---: | :---: | :--- | :--- | :--- | :--- | :---: |
-| 1 | **Col A** | `Full Name* \n(Max. 50 Chars)` | `store.full_name` | String truncated to max 50 chars | Extracted legal/trade name of supplier | **Yes** |
-| 2 | **Col B** | `Address*\n(Max. 200 Chars)` | `store.address` | String truncated to max 200 chars | Extracted supplier physical address | **Yes** |
+| 1 | **Col A** | `Full Name* \n(Max. 50 Chars)` | `store.full_name` | String truncated to max 50 chars; `None` if absent | Extracted legal/trade name; operator can enter in Excel if missing | Optional for export |
+| 2 | **Col B** | `Address*\n(Max. 200 Chars)` | `store.address` | String truncated to max 200 chars; `None` if absent | Extracted supplier physical address; operator can enter in Excel | Optional for export |
 | 3 | **Col C** | `City\n(Max. 50 Chars)` | `store.city` | String max 50 chars; `None` if absent | Extracted city name or parsed from address | Optional |
-| 4 | **Col D** | `State*\n(Max. 50 Chars)` | `store.state` | String max 50 chars | Extracted or mapped from GSTIN state code (e.g. `33` $\rightarrow$ `Tamil Nadu`) | **Yes** |
-| 5 | **Col E** | `Country*\n(Max. 50 Chars)` | `store.country` | String max 50 chars | **Non-Defaulting Rule**: Leave blank (`None`) if not printed on invoice. Operator enters during review before approval. | **Yes** |
+| 4 | **Col D** | `State*\n(Max. 50 Chars)` | `store.state` | String max 50 chars; `None` if absent | Extracted or mapped from GSTIN state code (e.g. `33` $\rightarrow$ `Tamil Nadu`) | Optional for export |
+| 5 | **Col E** | `Country*\n(Max. 50 Chars)` | `store.country` | String max 50 chars | Extracted Country is preserved; otherwise default to `India` with `country_source = "defaulted"`. Operator may edit it in UI or Excel. | Optional for export (defaults to India) |
 | 6 | **Col F** | `PIN\n(Max. 6 Chars)\n(Numeric)` | `store.pin` | String max 6 numeric digits; `None` if absent | Extracted 6-digit postal PIN from address | Optional |
 | 7 | **Col G** | `Email ID\n(Max. 50 Chars)` | `store.email_id` | String max 50 chars; `None` if absent | Extracted email address regex; blank if missing | Optional |
 | 8 | **Col H** | `Phone No\n(Max. 12 Chars)\n(Numeric)` | `store.phone_no` | String max 12 numeric digits; `None` if absent | Extracted landline/telephone number; blank if missing | Optional |
-| 9 | **Col I** | `Mobile No*\n(Max. 10 Chars)\n(Numeric)` | `store.mobile_no` | String max 10 numeric digits | Extracted mobile number. If missing from invoice, **operator enters during review** | **Yes** |
+| 9 | **Col I** | `Mobile No*\n(Max. 10 Chars)\n(Numeric)` | `store.mobile_no` | Optional string of exactly 10 numeric digits when present; Excel text cell, including leading zeros | Extract supplier mobile only. Leave blank when absent; operator may enter or edit it at any time. | Optional |
 | 10 | **Col J** | `PAN No.\n(Max. 10 Chars)\n` | `store.pan_no` | String max 10 alphanumeric chars | Extracted directly or derived from `GSTIN[2:12]` (provenance explicitly tracked) | Optional |
 | 11 | **Col K** | `GSTIN\n(Max. 15 Chars)\n` | `store.gstin` | String max 15 alphanumeric chars | Extracted 15-char supplier GSTIN regex | Optional |
 | 12 | **Col L** | `Document Type\n(Max. 50 Chars)` | `selected_doc_type` | String max 50 chars (e.g. `"Tax Invoice"`) | Represents selected source invoice document type | Optional |
@@ -92,4 +92,4 @@ This document defines the field-level transformation contracts for the two indep
    - Each workbook strictly follows its respective 29-column or 18-column specification.
 4. **Phase 5 Implementation Status**:
    - The 18-column `cust.xlsx` mapping is **Fully Implemented and Verified** in Phase 5 via `StoreExcelExporter` (`backend/app/services/store_excel_exporter.py`).
-   - Verified by 26 automated tests in `tests/test_store_export.py` confirming column headers, sheet name `Client Import`, cell types, non-defaulting country, and absence of string `"None"`.
+   - Verified by Store export tests confirming column headers, sheet name `Client Import`, cell types, blank optional Mobile No, and absence of string `"None"`.

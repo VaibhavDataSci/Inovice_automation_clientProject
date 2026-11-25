@@ -25,8 +25,8 @@ Work must proceed **one approved phase at a time**. After each phase, a detailed
 - **Store Master & Invoice Association Logic**: Multi-invoice links preserved in `StoreInvoiceLink`; no auto-overwriting of `Document No.`; operator selection during export.
 - **Duplicate Identification & Review Logic**: GSTIN primary, PAN secondary. Name/address fuzzy matching flags `suspected_duplicate` for operator review (no auto-merge). Conflicting GSTINs flagged.
 - **Independent Product & Store Statuses**: Decoupled lifecycles; product rows and store records review/approve independently.
-- **Review & Approval Lifecycle**: 5 mandatory approval fields (`Full Name*`, `Address*`, `State*`, `Country*`, `Mobile No*`); HTTP 422 approval gating.
-- **Exact Client Import Excel Mapping**: 18-column mapping table for `cust.xlsx` (`Client Import`) with exact constraints and non-defaulting country rule.
+- **Review & Approval Lifecycle**: 4 mandatory approval fields (`Full Name`, `Address`, `State`, `Country`); Mobile No is optional but validated when supplied.
+- **Exact Client Import Excel Mapping**: 18-column mapping table for `cust.xlsx` (`Client Import`) with Country provenance and optional Mobile No.
 - **Store Export & History Architecture**: Openpyxl cloner for `cust.xlsx`, selection checklist, and batch history tracking.
 - **Gate Result:** Factual specification completed in documentation. No production code modified. Ready for user approval to begin Phase 2.
 
@@ -36,7 +36,7 @@ Work must proceed **one approved phase at a time**. After each phase, a detailed
 **Objective:** Develop and benchmark supplier entity extraction heuristics against sample supplier invoices.
 - Build extraction heuristics for supplier legal name, physical address, city, state, PIN, phone numbers, mobile numbers, email, PAN, and GSTIN.
 - Validate explicit PAN provenance: tag as `extracted` when printed, or `derived_from_gstin` when derived from `GSTIN[2:12]`.
-- Validate country non-defaulting: leave blank if not printed on invoice.
+- Validate Country defaults to India with `defaulted` provenance when not printed.
 - Validate state mapping from GSTIN state codes (e.g. `33` $\rightarrow$ `Tamil Nadu`).
 - Test against all 7 reference supplier layouts across the 10-page sample PDF.
 - Measure and report field-level extraction accuracy and missing values.
@@ -59,7 +59,7 @@ Work must proceed **one approved phase at a time**. After each phase, a detailed
 ## Phase 4 — Store Review & Validation Workflow (**COMPLETED**)
 **Objective:** Implement human review, manual data entry, and approval gating for store records.
 - [x] Implement Store REST API routes: `GET /api/stores`, `GET /api/stores/{id}`, `PATCH /api/stores/{id}`, `POST /api/stores/{id}/approve`, `POST /api/stores/{id}/reopen`, `POST /api/stores/{id}/set-primary-invoice/{link_id}`.
-- [x] Implement server-side validation enforcing 5 mandatory fields (`Full Name`, `Address`, `State`, `Country`, `Mobile No` — 10 digits) prior to approval.
+- [x] Implement server-side validation enforcing 4 mandatory fields (`Full Name`, `Address`, `State`, `Country`) and validating Mobile No only when present.
 - [x] Implement enhanced front-end `StoreWorkspace.tsx`:
   - Split master-detail layout with supplier cards and filter tabs.
   - Inline editing of address, phone, mobile, email, tax details, and export document reference.

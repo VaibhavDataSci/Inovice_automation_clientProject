@@ -4,7 +4,8 @@ Validates:
 - GSTIN format and state code validation.
 - PAN provenance tracking (extracted vs derived_from_gstin).
 - Strict buyer (Sri Jain Plywoods & Glasses) exclusion across all pages.
-- Country non-defaulting rule (never default "India" unless printed).
+- Country defaulting to India with distinct extracted/defaulted provenance.
+- Supplier mobile extraction without using the buyer's mobile number.
 - Supplier identification across all 10 pages of reference PDF.
 - Multi-page and repeat-invoice deduplication into exactly 7 suppliers.
 """
@@ -141,16 +142,61 @@ def test_pan_provenance_tracking(extracted_reference_pages):
             assert page.pan_no is not None
 
 
-def test_country_non_defaulting(extracted_reference_pages):
-    """Country must not be defaulted to India unless printed on invoice."""
+def test_country_defaults_to_india_with_provenance(extracted_reference_pages):
+    """Unprinted country defaults to India without being marked OCR-extracted."""
     # Page 7 has printed India
     p7 = extracted_reference_pages[6]
     assert p7.country == "India"
+    assert p7.country_source == "extracted"
+    assert p7.field_confidences["country"] != "defaulted"
 
-    # Other pages do not have printed India -> must remain None
+    # Other pages do not have printed India; their default is explicitly labelled.
     for page in extracted_reference_pages:
         if page.page_number != 7:
-            assert page.country is None, f"Page {page.page_number} fabricated country"
+            assert page.country == "India", f"Page {page.page_number} missed country default"
+            assert page.country_source == "defaulted"
+            assert "country" not in page.field_confidences
+
+
+def test_mobile_is_extracted_from_supplier_not_buyer():
+    text = (
+        "Acme Timber Traders\n"
+        "15 Market Road, Chennai\n"
+        "GSTIN: 33AAAAA1234A1Z1\n"
+        "Mobile: 9876543210\n"
+        "Buyer (Bill to)\n"
+        "Sri Jain Plywoods & Glasses\n"
+        "Mobile: 9123456789\n"
+    )
+    store = StoreExtractor().extract_store_from_page(text, page_num=1)
+    assert store.mobile_no == "9876543210"
+
+def test_explicit_non_india_country_is_extracted():
+    text = "Acme Imports\nCountry: Singapore\nMobile: 9876543210"
+    store = StoreExtractor().extract_store_from_page(text, page_num=1)
+    assert store.country == "Singapore"
+    assert store.country_source == "extracted"
+
+
+def test_explicit_country_replaces_default_in_page_deduplication():
+    defaulted = ExtractedStoreData(
+        full_name="Acme Imports",
+        gstin="33AAAAA1234A1Z1",
+        country="India",
+        country_source="defaulted",
+        document_no="INV-1",
+    )
+    extracted = ExtractedStoreData(
+        full_name="Acme Imports",
+        gstin="33AAAAA1234A1Z1",
+        country="Singapore",
+        country_source="extracted",
+        field_confidences={"country": "confident"},
+        document_no="INV-2",
+    )
+    result = StoreDeduplicator.deduplicate([defaulted, extracted])
+    assert result[0]["store"].country == "Singapore"
+    assert result[0]["store"].country_source == "extracted"
 
 
 def test_deduplication_yields_seven_unique_stores(extracted_reference_pages):

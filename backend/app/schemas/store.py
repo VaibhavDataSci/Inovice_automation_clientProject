@@ -38,6 +38,7 @@ class StoreResponse(BaseModel):
     mobile_no: Optional[str] = None
     pan_no: Optional[str] = None
     pan_source: str = "none"
+    country_source: Optional[str] = None
     gstin: Optional[str] = None
     default_document_type: Optional[str] = None
     default_document_no: Optional[str] = None
@@ -115,10 +116,9 @@ class StoreUpdate(BaseModel):
     def validate_mobile(cls, v: Optional[str]) -> Optional[str]:
         if v is None or v == "":
             return None
-        digits = "".join(c for c in v if c.isdigit())
-        if digits and len(digits) != 10:
+        if len(v) != 10 or not v.isascii() or not v.isdigit():
             raise ValueError("Mobile number must be exactly 10 numeric digits")
-        return digits if digits else None
+        return v
 
     @field_validator("pin")
     @classmethod

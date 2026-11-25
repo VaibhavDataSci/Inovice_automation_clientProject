@@ -155,7 +155,7 @@ class TestDualTrackEndToEnd:
             address="123 Industrial Area, Chennai",
             city="Chennai",
             state="Tamil Nadu",
-            country=None,  # Not defaulted to India!
+            country=None,  # Directly seeded legacy-style record; migration is tested separately.
             pin="600001",
             email_id="contact@krishnaenterprises.com",
             phone_no="0442345678",
@@ -198,18 +198,15 @@ class TestDualTrackEndToEnd:
         assert appr_prod.json()["is_approved"] is True
 
         # Step 5: Track 2 Review & Enrichment
-        # Approve blocked prior to Country and Mobile No entry
-        bad_store_appr = client.post(f"/api/stores/{store.id}/approve")
-        assert bad_store_appr.status_code == 422
-        assert "country" in bad_store_appr.json()["detail"]["blocking_fields"]
-        assert "mobile_no" in bad_store_appr.json()["detail"]["blocking_fields"]
-
-        # Operator supplies Country and 10-digit Mobile No
+        # Country defaults to India now. Mobile is optional.
+        # But the store was created directly above with country=None, so patch it.
+        # First check that approval succeeds without mobile (mobile is optional now).
+        # Patch country since it was explicitly set to None in the direct Store() creation above.
         client.patch(
             f"/api/stores/{store.id}",
-            json={"country": "India", "mobile_no": "9876543210"},
+            json={"country": "India"},
         )
-        # Approve store record
+        # Approve store record — mobile_no is optional
         appr_store = client.post(f"/api/stores/{store.id}/approve")
         assert appr_store.status_code == 200
         assert appr_store.json()["review_status"] == "approved"
@@ -250,7 +247,7 @@ class TestDualTrackEndToEnd:
         assert ws_store.cell(2, 1).value == "Krishna Enterprises"
         assert ws_store.cell(2, 4).value == "Tamil Nadu"
         assert ws_store.cell(2, 5).value == "India"
-        assert ws_store.cell(2, 9).value == "9876543210"
+        assert ws_store.cell(2, 9).value is None
         assert ws_store.cell(2, 11).value == "33ALLPD1123F1ZT"
         assert ws_store.cell(2, 13).value == "KE/2026/001"
 
@@ -645,8 +642,8 @@ class TestFailureAndRecoveryScenarios:
         assert resp.status_code == 422
         assert "No eligible approved store records" in resp.json()["detail"]
 
-    def test_incomplete_supplier_profile_blocked_with_422(self, client: TestClient, test_db_session: Session):
-        """Store marked 'approved' but missing mandatory Mobile No must be blocked with HTTP 422."""
+    def test_incomplete_supplier_profile_export_eligible_without_mobile(self, client: TestClient, test_db_session: Session):
+        """Store approved but missing Mobile No should now be eligible for export (mobile is optional)."""
         now = datetime.now(timezone.utc)
         s = Store(
             id="store_incomp_test",
@@ -654,17 +651,27 @@ class TestFailureAndRecoveryScenarios:
             address="Addr",
             state="Tamil Nadu",
             country="India",
-            mobile_no=None,  # Missing mandatory mobile
+            mobile_no=None,  # Missing optional mobile
             review_status="approved",
             created_at=now,
             updated_at=now,
         )
         test_db_session.add(s)
+        test_db_session.flush()
+
+        inv = _make_inv(test_db_session, "inv_incomp_link")
+        link = StoreInvoiceLink(
+            store_id=s.id,
+            invoice_id=inv.id,
+            invoice_number="INCOMP/01",
+            is_primary=True,
+        )
+        test_db_session.add(link)
         test_db_session.commit()
 
         resp = client.post("/api/export/stores/generate", json={"store_ids": [s.id]})
-        assert resp.status_code == 422
-        assert "No eligible approved store records" in resp.json()["detail"]
+        assert resp.status_code == 201
+        assert resp.json()["store_count"] == 1
 
     def test_download_nonexistent_export_batch_returns_404(self, client: TestClient):
         """Requesting download for unknown batch returns HTTP 404."""

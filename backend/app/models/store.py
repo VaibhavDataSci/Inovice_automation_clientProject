@@ -5,8 +5,9 @@ Business rules enforced here:
 - Multiple invoices may link to one Store via StoreInvoiceLink (many-to-one).
 - Linking an additional invoice NEVER overwrites the store's extracted data.
 - Pan provenance (extracted vs derived_from_gstin) is preserved in a dedicated column.
-- Country is never defaulted to India; None means "not on invoice".
-- Approval requires: full_name, address, state, country, mobile_no to be non-empty.
+- Country defaults to India when not found on invoice; provenance tracked via country_source.
+- Approval requires: full_name, address, state, country to be non-empty.
+- Mobile No is optional; if present it must be exactly 10 digits.
 """
 
 import uuid
@@ -52,7 +53,7 @@ class Store(Base):
     # Col 4 (D): State* (Max 50) — mandatory for approval
     state = Column(String(50), nullable=True)
 
-    # Col 5 (E): Country* (Max 50) — mandatory for approval; NEVER defaulted to India
+    # Col 5 (E): Country* (Max 50) — mandatory for approval; defaults to India when not on invoice
     country = Column(String(50), nullable=True)
 
     # Col 6 (F): PIN (Max 6, numeric)
@@ -64,7 +65,7 @@ class Store(Base):
     # Col 8 (H): Phone No (Max 12, numeric digits)
     phone_no = Column(String(12), nullable=True)
 
-    # Col 9 (I): Mobile No* (Max 10, exactly 10 digits) — mandatory for approval
+    # Col 9 (I): Mobile No (Max 10, exactly 10 digits) — optional; validated if present
     mobile_no = Column(String(10), nullable=True)
 
     # Col 10 (J): PAN No (Max 10)
@@ -99,6 +100,9 @@ class Store(Base):
     # -----------------------------------------------------------------------
     # "extracted" | "derived_from_gstin" | "manual" | "none"
     pan_source = Column(String(30), nullable=False, default="none")
+
+    # Country provenance: "extracted" | "defaulted" | "manual" | "none"
+    country_source = Column(String(20), nullable=True, default="none")
 
     # Normalised name for similarity matching (uppercase, stripped)
     normalized_name = Column(String(50), nullable=True, index=True)

@@ -7,6 +7,7 @@ and exports approved unique supplier master records into the client's import for
 
 import io
 import logging
+import re
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -51,7 +52,8 @@ EXPECTED_HEADERS = [
     "Credit Limit\n(Max. 10 Chars)\n(Numeric)",
 ]
 
-MANDATORY_FIELDS = ["full_name", "address", "state", "country", "mobile_no"]
+# No mandatory fields block export — the client completes missing data in Excel.
+MANDATORY_FIELDS: List[str] = []
 
 
 def _clean_digits(val: Optional[str]) -> Optional[str]:
@@ -85,14 +87,10 @@ def validate_store_for_export(
         if not v or (isinstance(v, str) and not v.strip()):
             issues.append(f"Missing mandatory field: {field.replace('_', ' ').capitalize()}*")
 
-    # 4. Mobile No: exactly 10 digits
+    # 4. Mobile No is optional, but if present must contain exactly 10 digits.
     if store.mobile_no:
-        digits = _clean_digits(store.mobile_no)
-        if not digits or len(digits) != 10:
-            issues.append("Mobile No* must contain exactly 10 numeric digits")
-    else:
-        if "Missing mandatory field: Mobile no*" not in issues:
-            issues.append("Missing mandatory field: Mobile no*")
+        if not re.fullmatch(r"[0-9]{10}", store.mobile_no):
+            issues.append("Mobile No must contain exactly 10 numeric digits")
 
     # 5. Invoice link resolution
     resolved_link: Optional[StoreInvoiceLink] = None
@@ -130,7 +128,7 @@ def map_store_to_18_columns(
     # Col 4 (D): State* (Max 50)
     c4 = store.state[:50] if store.state else None
 
-    # Col 5 (E): Country* (Max 50) - non-defaulted
+    # Col 5 (E): Country* (Max 50)
     c5 = store.country[:50] if store.country else None
 
     # Col 6 (F): PIN (Max 6, Numeric)
@@ -142,8 +140,8 @@ def map_store_to_18_columns(
     # Col 8 (H): Phone No (Max 12, Numeric)
     c8 = _clean_digits(store.phone_no)[:12] if store.phone_no else None
 
-    # Col 9 (I): Mobile No* (Max 10, Numeric)
-    c9 = _clean_digits(store.mobile_no)[:10] if store.mobile_no else None
+    # Col 9 (I): Mobile No (Max 10, Numeric)
+    c9 = store.mobile_no if store.mobile_no else None
 
     # Col 10 (J): PAN No. (Max 10)
     c10 = store.pan_no[:10] if store.pan_no else None
@@ -304,7 +302,7 @@ class StoreExcelExporter:
             is_valid, issues, resolved_link = validate_store_for_export(s, selected_inv)
 
             if not is_valid:
-                rejected_reasons.append(f"{s.full_name}: {'; '.join(issues)}")
+                rejected_reasons.append(f"{s.full_name or 'Unnamed'}: {'; '.join(issues)}")
                 continue
 
             # Prevent duplicate suppliers within the same export batch
@@ -348,8 +346,7 @@ class StoreExcelExporter:
             current_row = ws.max_row
             for col_idx in text_column_indices:
                 cell = ws.cell(row=current_row, column=col_idx)
-                if cell.value is not None:
-                    cell.number_format = "@"
+                cell.number_format = "@"
 
         # Save workbook to in-memory bytes
         buffer = io.BytesIO()

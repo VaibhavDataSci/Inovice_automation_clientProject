@@ -222,6 +222,7 @@ export interface Store {
   mobile_no?: string | null;
   pan_no?: string | null;
   pan_source: string;
+  country_source?: string | null;
   gstin?: string | null;
   default_document_type?: string | null;
   default_document_no?: string | null;

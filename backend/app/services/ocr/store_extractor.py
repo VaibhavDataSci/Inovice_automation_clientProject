@@ -2,7 +2,7 @@
 
 Extracts supplier/store master details from invoice headers, distinguishes
 supplier from buyer (Sri Jain Plywoods & Glasses), implements explicit PAN provenance,
-validates GSTIN, enforces country non-defaulting, and performs multi-invoice deduplication.
+validates GSTIN, defaults unavailable country with provenance, and performs multi-invoice deduplication.
 """
 
 import re
@@ -161,12 +161,14 @@ class StoreExtractor:
         result.address = addr_info.get("address")
         result.city = addr_info.get("city")
         result.state = addr_info.get("state")
-        result.country = addr_info.get("country")  # None if not printed on invoice
+        result.country = addr_info.get("country")
+        result.country_source = addr_info.get("country_source", "none")
         result.pin = addr_info.get("pin")
 
         for k in ["address", "city", "state", "country", "pin"]:
             if addr_info.get(k):
-                field_conf[k] = addr_info.get(f"{k}_conf", "confident")
+                if k != "country" or addr_info.get("country_source") == "extracted":
+                    field_conf[k] = addr_info.get(f"{k}_conf", "confident")
 
         # 6. Extract Contact Numbers (Phone vs Mobile)
         phone, mobile, phone_conf, mob_conf = self._extract_contacts(supplier_block_text)
@@ -331,18 +333,42 @@ class StoreExtractor:
                     res["state"] = st_name
                     res["state_conf"] = "confident"
 
-        # C. Country (Strict non-defaulting: only populated if explicitly printed)
-        if re.search(r"\bIndia\b", supplier_block, re.I):
+        # C. Country — extract a labelled country, or explicitly printed India.
+        country_match = re.search(
+            r"\bCountry(?:\s*Name)?\s*[:\-]\s*([^\n|,;]+)",
+            supplier_block,
+            re.I,
+        )
+        extracted_country = country_match.group(1).strip() if country_match else None
+        if extracted_country:
+            extracted_country = re.split(
+                r"\s+(?:GSTIN|PAN|PIN|State|Phone|Mobile)\b",
+                extracted_country,
+                maxsplit=1,
+                flags=re.I,
+            )[0].strip(" :")
+
+        if extracted_country and re.fullmatch(
+            r"[A-Za-z][A-Za-z .'-]{0,49}", extracted_country
+        ):
+            res["country"] = extracted_country
+            res["country_source"] = "extracted"
+            res["country_conf"] = "confident"
+        elif re.search(r"\bIndia\b", supplier_block, re.I):
             res["country"] = "India"
+            res["country_source"] = "extracted"
             res["country_conf"] = "confident"
         else:
-            res["country"] = None
+            res["country"] = "India"
+            res["country_source"] = "defaulted"
+            res["country_conf"] = "defaulted"
 
         # D. Address Lines Extraction
         addr_lines = []
         skip_line_pats = [
             r"TAX\s*INVOICE", r"ORIGINAL", r"E-INVOICE", r"IRN", r"ACK\s*NO",
             r"GSTIN", r"PAN\s*No", r"State\s*Name", r"E-Mail", r"Contact",
+            r"Country(?:\s*Name)?",
             r"Phone\s*No", r"Tel\.", r"Mob:", r"Cell\s*:", r"MSME\s*NO",
             r"Invoice\s*No", r"Delivery\s*Note", r"Date\s*:", r"\b[0-9a-f]{8,}\b",
             r"Buyer", r"Consignee", r"Party\s*Details",
@@ -597,6 +623,12 @@ class StoreDeduplicator:
                     target_store["linked_invoices"].append(inv_link)
                 # Fill any missing contact/address info from subsequent pages
                 cur_store: ExtractedStoreData = target_store["store"]
+                if cur_store.country_source == "defaulted" and item.country_source == "extracted":
+                    cur_store.country = item.country
+                    cur_store.country_source = "extracted"
+                    cur_store.field_confidences["country"] = item.field_confidences.get(
+                        "country", "confident"
+                    )
                 if not cur_store.phone_no and item.phone_no:
                     cur_store.phone_no = item.phone_no
                 if not cur_store.mobile_no and item.mobile_no:
