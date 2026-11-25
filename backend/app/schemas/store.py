@@ -56,6 +56,10 @@ class StoreResponse(BaseModel):
     validation_statuses: Dict[str, str] = Field(default_factory=dict)
     blocking_fields: List[str] = Field(default_factory=list)
 
+    # Extraction confidence and raw OCR header text
+    field_confidences: Dict[str, str] = Field(default_factory=dict)
+    raw_header_text: Optional[str] = None
+
     linked_invoices: List[StoreInvoiceLinkResponse] = Field(default_factory=list)
 
     created_at: datetime

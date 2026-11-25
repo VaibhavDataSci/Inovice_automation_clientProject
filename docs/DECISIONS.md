@@ -214,3 +214,17 @@ Record business/technical decisions with date, rationale, alternatives, and appr
   - Date: 2026-11-25
   - Decision: The application uses `Base.metadata.create_all(bind=engine)` on startup to create `stores` and `store_invoice_links` tables automatically without requiring Alembic migration scripts, remaining consistent with existing tables (`invoices`, `product_rows`, `export_batches`).
   - Status: Implemented & Verified.
+
+---
+
+### Approved Store Details Module Decisions (Phase 4 Review & Validation)
+
+- **Dedicated Primary Invoice Selection Endpoint (`/set-primary-invoice/{link_id}`):**
+  - Date: 2026-11-25
+  - Decision: Provide an explicit REST endpoint `POST /api/stores/{store_id}/set-primary-invoice/{link_id}` that updates `is_primary = True` for the selected link and syncs `store.default_document_no` and `store.default_document_type`. This allows the operator to dynamically select which associated invoice serves as the export Document Reference for multi-invoice suppliers.
+  - Status: Implemented & Verified (`tests/test_stores.py::TestPhase4ReviewAndValidation::test_set_primary_invoice_updates_default_document_reference`).
+
+- **Field Confidence and Raw OCR Header Exposure:**
+  - Date: 2026-11-25
+  - Decision: Expose `field_confidences` (JSON dict of field extraction confidences) and `raw_header_text` in `StoreResponse` so the review workspace can display OCR confidence badges and allow the operator to inspect the raw OCR text snippet during audit.
+  - Status: Implemented & Verified.

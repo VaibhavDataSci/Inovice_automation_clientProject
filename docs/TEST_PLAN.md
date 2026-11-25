@@ -87,9 +87,10 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
   - Absence of string `"None"` cells.
   - Exported `.xlsx` opens cleanly in openpyxl without corruption warnings.
 
-### E. Cross-Track Regression Test (Phase 3 — COMPLETED)
+### E. Cross-Track Regression Test (Phase 4 — COMPLETED)
 - [x] **Phase 2 prototype baseline**: `.venv/bin/pytest -q` → **113 passed, 0 failed**.
-- [x] **Phase 3 integration**: Full test run verifying that introducing Store Details database tables, routes, and endpoints causes 0 regressions in Product Details extraction, approval, or 29-column export: `.venv/bin/pytest -q` → **157 passed, 0 failed** in 69.22s.
+- [x] **Phase 3 integration**: `.venv/bin/pytest -q` → **157 passed, 0 failed**.
+- [x] **Phase 4 UI review & validation**: `.venv/bin/pytest -q` → **163 passed, 0 failed** in 67.71s (0 regressions on Track 1).
 
 ---
 
@@ -105,8 +106,8 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
 ---
 
 ## Current Test Execution Log
-- `./.venv/bin/pytest -q` — **157 passed, 13 warnings** in 69.22s (Phase 3 — 2026-11-25).
-  - 44 new Store database, repository, API, and validation tests in `tests/test_stores.py`: 44/44 passed.
+- `./.venv/bin/pytest -q` — **163 passed, 14 warnings** in 67.71s (Phase 4 — 2026-11-25).
+  - 50 Store database, repository, API, primary invoice selection, and validation tests in `tests/test_stores.py`: 50/50 passed.
   - 10 Phase 2 prototype tests in `tests/test_store_extraction.py`: 10/10 passed.
   - 103 existing Product Details tests: 103/103 passed (zero regressions).
-- `cd frontend && npm run build` — **passed with 0 errors** in 1.35s (`tsc -b && vite build`).
+- `cd frontend && npm run build` — **passed with 0 errors** in 1.28s (`tsc -b && vite build`).

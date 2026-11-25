@@ -558,3 +558,156 @@ class TestPANProvenance:
         )
         # After second upsert, the pan_source should reflect the stronger provenance
         assert store.pan_source in ("extracted", "derived_from_gstin")
+
+
+# ---------------------------------------------------------------------------
+# 8. Phase 4 — Enhanced Review, Selection & Validation tests
+# ---------------------------------------------------------------------------
+
+class TestPhase4ReviewAndValidation:
+    def test_set_primary_invoice_updates_default_document_reference(
+        self, client: TestClient, test_db_session
+    ):
+        """Setting primary invoice updates default_document_no and default_document_type."""
+        inv1 = _make_invoice(test_db_session, "p4-inv-001a")
+        inv2 = _make_invoice(test_db_session, "p4-inv-001b")
+        repo = StoreRepository(test_db_session)
+        store = repo.upsert_from_extraction(
+            _store_data(
+                document_no="INV/INITIAL-1",
+                document_type="Tax Invoice",
+            ),
+            inv1.id,
+        )
+        repo.upsert_from_extraction(
+            _store_data(
+                document_no="INV/SECOND-2",
+                document_type="Commercial Invoice",
+            ),
+            inv2.id,
+        )
+        test_db_session.commit()
+
+        # Find link for inv2
+        links = test_db_session.query(StoreInvoiceLink).filter_by(store_id=store.id).all()
+        link2 = next(lnk for lnk in links if lnk.invoice_id == inv2.id)
+
+        # Call endpoint to set link2 as primary
+        resp = client.post(f"/api/stores/{store.id}/set-primary-invoice/{link2.id}")
+        assert resp.status_code == 200
+        data = resp.json()
+
+        assert data["default_document_no"] == "INV/SECOND-2"
+        assert data["default_document_type"] == "Commercial Invoice"
+
+        # Check linked_invoices in response
+        primary_links = [l for l in data["linked_invoices"] if l["is_primary"]]
+        assert len(primary_links) == 1
+        assert primary_links[0]["id"] == link2.id
+
+    def test_set_primary_invoice_not_found(self, client: TestClient, test_db_session):
+        inv = _make_invoice(test_db_session, "p4-inv-002")
+        repo = StoreRepository(test_db_session)
+        store = repo.upsert_from_extraction(_store_data(), inv.id)
+        test_db_session.commit()
+
+        resp = client.post(f"/api/stores/{store.id}/set-primary-invoice/nonexistent-link")
+        assert resp.status_code == 404
+
+    def test_field_confidences_and_raw_header_in_response(
+        self, client: TestClient, test_db_session
+    ):
+        inv = _make_invoice(test_db_session, "p4-inv-003")
+        repo = StoreRepository(test_db_session)
+        data = _store_data(
+            field_confidences={"full_name": "high", "address": "medium", "gstin": "high"},
+            raw_header_text="TAX INVOICE\nKRISHNA WOODLAM\nGSTIN: 33GLBPK2092G1ZA",
+        )
+        store = repo.upsert_from_extraction(data, inv.id)
+        test_db_session.commit()
+
+        resp = client.get(f"/api/stores/{store.id}")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert "field_confidences" in body
+        assert body["field_confidences"]["full_name"] == "high"
+        assert body["field_confidences"]["address"] == "medium"
+        assert body["raw_header_text"] is not None
+        assert "KRISHNA WOODLAM" in body["raw_header_text"]
+
+    def test_mobile_validation_via_patch_api(self, client: TestClient, test_db_session):
+        inv = _make_invoice(test_db_session, "p4-inv-004")
+        repo = StoreRepository(test_db_session)
+        store = repo.upsert_from_extraction(_store_data(), inv.id)
+        test_db_session.commit()
+
+        # Reject mobile < 10 digits
+        resp = client.patch(
+            f"/api/stores/{store.id}",
+            json={"mobile_no": "98765", "expected_updated_at": store.updated_at.isoformat()},
+        )
+        assert resp.status_code == 422
+
+        # Reject mobile > 10 digits
+        resp2 = client.patch(
+            f"/api/stores/{store.id}",
+            json={"mobile_no": "987654321012", "expected_updated_at": store.updated_at.isoformat()},
+        )
+        assert resp2.status_code == 422
+
+        # Accept valid 10-digit mobile
+        resp3 = client.patch(
+            f"/api/stores/{store.id}",
+            json={"mobile_no": "9876543210", "expected_updated_at": store.updated_at.isoformat()},
+        )
+        assert resp3.status_code == 200
+        assert resp3.json()["mobile_no"] == "9876543210"
+
+    def test_approval_blocked_explains_all_missing_mandatory_fields(
+        self, client: TestClient, test_db_session
+    ):
+        inv = _make_invoice(test_db_session, "p4-inv-005")
+        repo = StoreRepository(test_db_session)
+        # Missing country and mobile_no
+        store = repo.upsert_from_extraction(
+            _store_data(country=None, mobile_no=None), inv.id
+        )
+        test_db_session.commit()
+
+        resp = client.post(f"/api/stores/{store.id}/approve")
+        assert resp.status_code == 422
+        body = resp.json()
+        blocking = body["detail"]["blocking_fields"]
+        assert "country" in blocking
+        assert "mobile_no" in blocking
+
+    def test_manual_correction_preservation_across_ocr(
+        self, client: TestClient, test_db_session
+    ):
+        inv1 = _make_invoice(test_db_session, "p4-inv-006a")
+        inv2 = _make_invoice(test_db_session, "p4-inv-006b")
+        repo = StoreRepository(test_db_session)
+        store = repo.upsert_from_extraction(
+            _store_data(city="Original OCR City", gstin="33AADCS1234A1Z5"), inv1.id
+        )
+        test_db_session.commit()
+
+        # Operator corrects city via PATCH
+        resp = client.patch(
+            f"/api/stores/{store.id}",
+            json={"city": "Corrected Operator City", "expected_updated_at": store.updated_at.isoformat()},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["is_manually_edited"] is True
+
+        # New invoice arrives with different city in OCR
+        repo.upsert_from_extraction(
+            _store_data(city="Different OCR City", gstin="33AADCS1234A1Z5", document_no="INV/NEW"),
+            inv2.id,
+        )
+        test_db_session.commit()
+
+        # City must remain the operator-corrected one
+        test_db_session.refresh(store)
+        assert store.city == "Corrected Operator City"
+

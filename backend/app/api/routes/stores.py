@@ -90,6 +90,8 @@ def _build_response(store: Store) -> StoreResponse:
         "is_manually_edited": store.is_manually_edited,
         "validation_statuses": val_statuses,
         "blocking_fields": blocking,
+        "field_confidences": store.field_confidences or {},
+        "raw_header_text": store.raw_header_text,
         "linked_invoices": links,
         "created_at": store.created_at,
         "updated_at": store.updated_at,
@@ -302,3 +304,31 @@ def delete_store(store_id: str, db: Session = Depends(get_db)):
     repo = StoreRepository(db)
     repo.delete_store(store)
     db.commit()
+
+
+# ---------------------------------------------------------------------------
+# POST /api/stores/{store_id}/set-primary-invoice/{link_id}
+# ---------------------------------------------------------------------------
+
+@router.post(
+    "/{store_id}/set-primary-invoice/{link_id}",
+    response_model=StoreResponse,
+    summary="Set which linked invoice provides the export document reference",
+)
+def set_primary_invoice(
+    store_id: str,
+    link_id: str,
+    db: Session = Depends(get_db),
+):
+    """Operator selects which linked invoice provides the default Document No. and Document Type for export."""
+    store = _get_store_or_404(store_id, db)
+    repo = StoreRepository(db)
+    target_link = repo.set_primary_invoice(store, link_id)
+    if not target_link:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Linked invoice reference {link_id} not found on store {store_id}",
+        )
+    db.commit()
+    db.refresh(store)
+    return _build_response(store)

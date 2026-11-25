@@ -56,20 +56,23 @@ Work must proceed **one approved phase at a time**. After each phase, a detailed
 
 ---
 
-## Phase 4 — Store Review & Validation Workflow (**NEXT PHASE**)
+## Phase 4 — Store Review & Validation Workflow (**COMPLETED**)
 **Objective:** Implement human review, manual data entry, and approval gating for store records.
-- Implement Store REST API routes: `GET /api/stores`, `GET /api/stores/{id}`, `PATCH /api/stores/{id}`, `POST /api/stores/{id}/approve`, `POST /api/stores/{id}/reopen`.
-- Implement server-side validation enforcing mandatory fields (`Full Name`, `Address`, `State`, `Country`, `Mobile No`) prior to approval.
-- Implement front-end `StoreReviewWorkspace.tsx`:
-  - List of unique supplier cards/rows.
-  - Inline editing of address, phone, mobile, email, and tax details.
-  - Linked invoice drawer showing invoices associated with each store.
-  - Validation status indicators (GREEN for complete, YELLOW for missing manual fields like Mobile No).
-- **Gate:** Operator can review, edit, and approve store profiles; approval is blocked when mandatory fields are missing.
+- [x] Implement Store REST API routes: `GET /api/stores`, `GET /api/stores/{id}`, `PATCH /api/stores/{id}`, `POST /api/stores/{id}/approve`, `POST /api/stores/{id}/reopen`, `POST /api/stores/{id}/set-primary-invoice/{link_id}`.
+- [x] Implement server-side validation enforcing 5 mandatory fields (`Full Name`, `Address`, `State`, `Country`, `Mobile No` — 10 digits) prior to approval.
+- [x] Implement enhanced front-end `StoreWorkspace.tsx`:
+  - Split master-detail layout with supplier cards and filter tabs.
+  - Inline editing of address, phone, mobile, email, tax details, and export document reference.
+  - Linked invoice drawer showing all invoices associated with each store, with PDF inspection links.
+  - Primary invoice radio selection for multi-invoice suppliers.
+  - Validation status indicators and mandatory field warnings.
+  - Duplicate resolution controls (`keep_separate` and `merge_into`).
+  - Raw OCR header audit drawer.
+- **Gate:** Operator can review, edit, disambiguate, and approve store profiles; approval is strictly blocked when mandatory fields are missing or invalid (50/50 tests passing in `tests/test_stores.py`).
 
 ---
 
-## Phase 5 — Store Excel Export
+## Phase 5 — Store Excel Export (**NEXT PHASE**)
 **Objective:** Build and verify the authoritative 18-column Excel export engine for store data.
 - Implement `StoreExcelExporter` cloning `reference/cust.xlsx`.
 - Enforce worksheet name `Client Import`, exactly 18 columns, exact headers, and data formatting.

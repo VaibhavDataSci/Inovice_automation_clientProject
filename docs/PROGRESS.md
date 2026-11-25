@@ -4,13 +4,13 @@ The coding agent must update this file at the end of every work session. Do not 
 
 ## Current status
 - **Active Module**: Store Details Extraction Module (Track 2)
-- **Current Phase**: Phase 3 — Store Details Database, API, and Frontend Integration (**COMPLETED**)
+- **Current Phase**: Phase 4 — Store Review & Validation UI Enhancement (**COMPLETED**)
 - **Baseline Status**:
   - **Track 1 (Product Details Extraction)**: Fully operational. 103 backend automated tests passing (100% green). Frontend production build passes. 29-column `Item Import` Excel export active.
-  - **Track 2 (Store Details Extraction)**: Phase 3 completed. Full end-to-end integration of database models (`Store`, `StoreInvoiceLink`), repository (`StoreRepository`), REST API (`/api/stores/*`), OCR pipeline integration, and frontend UI (`StoreWorkspace.tsx`).
-  - **Full test suite**: **157 tests passing (100% green)** in 69.22s.
-  - **Frontend build**: Production build passes cleanly with 0 TypeScript errors (`tsc -b && vite build` in 1.35s).
-  - **Ready for**: Phase 4 (Store Details Review & Approval UI Enhancement).
+  - **Track 2 (Store Details Extraction)**: Phase 4 completed. Full review, validation, manual enrichment, primary invoice selection, duplicate resolution, and approval gating workflows implemented and verified.
+  - **Full test suite**: **163 tests passing (100% green)** in 67.71s.
+  - **Frontend build**: Production build passes cleanly with 0 TypeScript errors (`tsc -b && vite build` in 1.28s).
+  - **Ready for**: Phase 5 (Store Excel Export).
 - **Last updated**: 2026-11-25
 
 ---
@@ -61,13 +61,37 @@ The coding agent must update this file at the end of every work session. Do not 
 - [x] Phase 1 — Requirements and documentation finalisation
 - [x] Phase 2 — Store extraction OCR prototype
 - [x] Phase 3 — Integration into the existing application
-- [ ] Phase 4 — Store review and validation workflow
+- [x] Phase 4 — Store review and validation workflow
 - [ ] Phase 5 — Store Excel export
 - [ ] Phase 6 — End-to-end testing and regression verification
 
 ---
 
 ## Session log
+
+### Phase 4: Store Review & Validation UI Enhancement (2026-11-25)
+
+#### Features & Improvements Delivered
+- **Enhanced Store Review Workspace (`frontend/src/components/StoreWorkspace.tsx`)**:
+  - *Field-Level Review & Confidence Badges*: Displays OCR extraction confidence levels (`High`, `Medium`, `Low`, `Missing`) next to extracted fields.
+  - *PAN Provenance Display*: Clear badge distinguishing directly extracted PAN (`Extracted on Invoice`) from derived values (`Derived from GSTIN chars 3–12`).
+  - *Mandatory Field Validation*: Enforces 5 mandatory fields (`Full Name*`, `Address*`, `State*`, `Country*`, `Mobile No*`). Client-side real-time validation and error hints.
+  - *Mobile No Validation*: Strict 10-digit validation on both client and server; warns and blocks approval on non-10-digit inputs.
+  - *Country Non-Defaulting*: Explicitly enforces that missing country is blank and must be confirmed/entered by operator; never defaulted to India.
+  - *Supplier Identity Verification & Disambiguation*: Prominent warning banner on `conflicting_gstin` and `suspected_duplicate` records with actions to either `Confirm as Distinct Supplier` (`keep_separate`) or `Merge Into Target` (`merge_into`) with dropdown selector.
+  - *Invoice Association Review & Primary Document Selection*: Displays every associated invoice with invoice number, date, document type, and direct "View PDF" link. Radio button allows operator to set which invoice acts as the default Document Reference for export (`POST /api/stores/{id}/set-primary-invoice/{link_id}`).
+  - *Raw OCR Header Snippet*: Expandable/collapsible drawer allowing operators to cross-check extracted data against the raw OCR text.
+  - *Approval Gating & Reopen Lifecycle*: Gated "Approve Store Profile" button with blocking summary list; "Reopen Store for Editing" for approved profiles; dirty state indicator with save/discard controls.
+- **Backend & API Enhancements**:
+  - `POST /api/stores/{store_id}/set-primary-invoice/{link_id}` endpoint implemented in `backend/app/api/routes/stores.py` and `StoreRepository`.
+  - Exposed `field_confidences` and `raw_header_text` in `StoreResponse` schema (`backend/app/schemas/store.py`).
+  - Added TypeScript definitions for `field_confidences` and `raw_header_text` in `frontend/src/types.ts`.
+- **Testing & Verification**:
+  - Added 6 new automated tests in `tests/test_stores.py::TestPhase4ReviewAndValidation` (total 50 tests in file).
+  - Full test suite: **163 passed, 0 failed** in 67.71s (100% green; zero regressions on Track 1).
+  - Frontend production build: `npm run build` completed in 1.28s with **0 errors**.
+
+---
 
 ### Phase 3: Store Details Database, API, and Frontend Integration (2026-11-25)
 

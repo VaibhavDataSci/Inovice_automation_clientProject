@@ -236,6 +236,8 @@ export interface Store {
   is_manually_edited: boolean;
   validation_statuses: Record<string, string>;
   blocking_fields: string[];
+  field_confidences?: Record<string, string>;
+  raw_header_text?: string | null;
   linked_invoices: StoreInvoiceLink[];
   created_at: string;
   updated_at: string;

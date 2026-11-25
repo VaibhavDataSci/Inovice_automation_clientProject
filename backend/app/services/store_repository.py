@@ -355,3 +355,21 @@ class StoreRepository:
         self.db.delete(source)
         self.db.flush()
         return target
+
+    def set_primary_invoice(self, store: Store, link_id: str) -> Optional[StoreInvoiceLink]:
+        """Mark a specific linked invoice as the primary export document reference."""
+        target_link = None
+        for lnk in store.invoice_links:
+            if lnk.id == link_id or lnk.invoice_id == link_id:
+                lnk.is_primary = True
+                target_link = lnk
+            else:
+                lnk.is_primary = False
+
+        if target_link:
+            store.default_document_no = target_link.invoice_number
+            store.default_document_type = target_link.document_type
+            store.updated_at = datetime.now(timezone.utc)
+            self.db.flush()
+
+        return target_link
