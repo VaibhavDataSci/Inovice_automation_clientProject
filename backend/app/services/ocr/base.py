@@ -40,12 +40,36 @@ class ExtractedInvoiceMetadata(BaseModel):
     field_confidences: Dict[str, str] = Field(default_factory=dict)
 
 
+class ExtractedStoreData(BaseModel):
+    """Structured representation of extracted supplier/store details."""
+    page_number: int = 1
+    full_name: Optional[str] = None
+    address: Optional[str] = None
+    city: Optional[str] = None
+    state: Optional[str] = None
+    country: Optional[str] = None  # Non-defaulting: None if not printed on invoice
+    pin: Optional[str] = None
+    email_id: Optional[str] = None
+    phone_no: Optional[str] = None
+    mobile_no: Optional[str] = None  # None if missing from invoice
+    pan_no: Optional[str] = None
+    pan_source: str = "none"  # "extracted" | "derived_from_gstin" | "none"
+    gstin: Optional[str] = None
+    document_type: Optional[str] = "Tax Invoice"
+    document_no: Optional[str] = None
+    invoice_date: Optional[str] = None
+    confidence_score: float = 1.0
+    field_confidences: Dict[str, str] = Field(default_factory=dict)
+    raw_header_text: str = ""
+
+
 class ExtractedPageData(BaseModel):
     """OCR and extraction results for an individual page."""
     page_number: int
     text: str
     avg_confidence: float = 0.0
     metadata: Optional[ExtractedInvoiceMetadata] = None
+    store: Optional[ExtractedStoreData] = None
     items: List[ExtractedLineItem] = Field(default_factory=list)
 
 
@@ -53,6 +77,7 @@ class ExtractedDocumentResult(BaseModel):
     """Complete document extraction result spanning all pages."""
     engine_name: str
     metadata: ExtractedInvoiceMetadata
+    stores: List[ExtractedStoreData] = Field(default_factory=list)
     items: List[ExtractedLineItem] = Field(default_factory=list)
     pages: List[ExtractedPageData] = Field(default_factory=list)
     raw_ocr_summary: Dict[str, Any] = Field(default_factory=dict)

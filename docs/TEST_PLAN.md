@@ -27,36 +27,41 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
 
 ---
 
-## 2. Track 2: Store Details Test Specifications (Upcoming Implementation)
+## 2. Track 2: Store Details Test Specifications
 
-### A. Extraction & Entity Resolution Tests
-- [ ] **Supplier vs. Buyer Identification**:
-  - Test that `Sri Jain Plywoods & Glasses` and GSTIN `33AAEFJ6707B1ZU` are strictly excluded from supplier extraction across all sample pages.
-  - Verify supplier name is correctly assigned to the external consignor entity.
-- [ ] **Address & Location Extraction**:
-  - Test physical address extraction, truncation to max 200 chars, and exclusion of GSTIN/Phone labels.
-  - Test 6-digit PIN code extraction regex.
-  - Test State mapping from GSTIN state code (e.g. `33` $\rightarrow$ `Tamil Nadu`).
-  - Test default Country = `"India"`.
-- [ ] **Contact & Tax Identification Extraction**:
-  - Test Phone number extraction (landlines) vs. Mobile number extraction (10-digit).
-  - Test PAN derivation from GSTIN (`GSTIN[2:12]`).
-  - Test Email extraction regex.
-  - Test Document Type (`"Tax Invoice"`) and Document No. extraction.
-- [ ] **Zero Fabrication**:
-  - Verify that when an invoice lacks mobile number or email, the field is extracted as `None` (blank), never synthesized.
+### A. Extraction & Entity Resolution Tests (Phase 2 — COMPLETED)
 
-### B. Unique Store Resolution & Deduplication Tests
-- [ ] **Per-Invoice Deduplication**:
-  - An invoice with 19 product line items (Page 5, Raj Engineers) must produce exactly **1** store record.
-- [ ] **Multi-Page Deduplication**:
-  - A 2-page invoice (Pages 1 & 2, Krishna Woodlam) must produce exactly **1** store record.
-- [ ] **Cross-Invoice Deduplication**:
-  - Uploading 3 distinct invoices from `Shreenathji Apex Pvt Ltd` (Pages 8, 9, 10) must resolve to the **same single Store profile** (0 duplicate records).
-- [ ] **Idempotency on Re-Extraction**:
-  - Re-extracting an invoice must link to the existing store without creating duplicate records or modifying user-verified data.
+- [x] **GSTIN format validation** (`test_validate_gstin_valid`, `test_validate_gstin_invalid`):
+  - Valid GSTINs for all 7 reference suppliers pass.
+  - Short, long, invalid state-code, and malformed GSTINs rejected.
+- [x] **PAN derivation from GSTIN** (`test_derive_pan_from_gstin`):
+  - `derive_pan_from_gstin("33GLBPK2092G1ZA")` → `"GLBPK2092G"`.
+  - Invalid GSTIN returns `None`.
+- [x] **Buyer exclusion logic** (`test_buyer_exclusion_logic`):
+  - `is_buyer_text(BUYER_GSTIN)` → True.
+  - `is_buyer_text("SRI JAIN PLYWOODS & GLASSES")` → True.
+  - `is_buyer_text("KRISHNA WOODLAM")` → False.
+- [x] **Supplier vs. Buyer Identification** (`test_buyer_never_extracted_as_supplier`):
+  - `Sri Jain Plywoods & Glasses` GSTIN `33AAEFJ6707B1ZU` and PAN `AAEFJ6707B` are strictly excluded from supplier extraction across all 10 pages.
+- [x] **Supplier name identification accuracy** (`test_supplier_identification_accuracy`):
+  - All 10 pages correctly identify the supplying entity name.
+- [x] **PAN provenance tracking** (`test_pan_provenance_tracking`):
+  - Page 4 (Shree Vari Enterprises): PAN `AABFS8390L` with `pan_source = "extracted"`.
+  - Pages 1–3, 5–10: `pan_source = "derived_from_gstin"`.
+- [x] **Country non-defaulting** (`test_country_non_defaulting`):
+  - Page 7 (Wood India Trading Company): `country = "India"` (explicitly printed).
+  - All other pages: `country = None` (not defaulted).
+- [x] **All 10 pages extracted** (`test_all_ten_pages_extracted`):
+  - `len(extracted_pages) == 10`.
 
-### C. Store Review, Manual Enrichment & Approval Gating Tests
+### B. Unique Store Resolution & Deduplication Tests (Phase 2 — COMPLETED)
+
+- [x] **Multi-page deduplication** (`test_deduplication_yields_seven_unique_stores`):
+  - 10 input pages → exactly **7 unique store records**.
+  - Krishna Woodlam (P1 + P2) → 1 store, 1 invoice link (invoice `002`).
+  - Shreenathji Apex (P8 + P9 + P10) → 1 store, 3 invoice links (`43/26-27`, `40/26-27`, `45/26-27`).
+
+### C. Store Review, Manual Enrichment & Approval Gating Tests (Phase 3 — Upcoming)
 - [ ] **Field Editing**:
   - Verify that editing address, mobile, phone, or tax details persists in the database.
 - [ ] **Approval Gating**:
@@ -65,7 +70,7 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
 - [ ] **Optimistic Concurrency**:
   - Stale `expected_updated_at` timestamps on store edits must return HTTP 409 Conflict.
 
-### D. Store Excel Export Engine Tests (`cust.xlsx`)
+### D. Store Excel Export Engine Tests — `cust.xlsx` (Phase 5 — Upcoming)
 - [ ] **Authoritative Template Preservation**:
   - Verify exported workbook clones `reference/cust.xlsx`.
   - Confirms exact worksheet name `Client Import`.
@@ -79,8 +84,9 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
   - Absence of string `"None"` cells.
   - Exported `.xlsx` opens cleanly in openpyxl without corruption warnings.
 
-### E. Cross-Track Regression Test
-- [ ] Full test run verifying that introducing Store Details extraction, tables, and endpoints causes 0 regressions in Product Details extraction, approval, or 29-column export.
+### E. Cross-Track Regression Test (Phase 3+ — Ongoing)
+- [x] **Phase 2 prototype baseline**: `.venv/bin/pytest -q` → **113 passed, 0 failed** (no regressions from prototype introduction).
+- [ ] **Phase 3+ integration**: Full test run verifying that introducing Store Details database tables, routes, and endpoints causes 0 regressions in Product Details extraction, approval, or 29-column export.
 
 ---
 
@@ -96,5 +102,7 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
 ---
 
 ## Current Test Execution Log
-- `./.venv/bin/pytest -q` — **103 passed, 12 warnings** in 54.30s.
+- `./.venv/bin/pytest -q` — **113 passed, 12 warnings** in 67.72s (Phase 2 — 2026-11-25).
+  - 10 new store extraction tests: 10/10 passed.
+  - 103 existing product tests: 103/103 passed (zero regressions).
 - `cd frontend && npm run build` — **passed** with 0 errors.

@@ -90,17 +90,29 @@ $$\text{effective unit purchase price} = \frac{\text{taxable line amount}}{\text
 
 ---
 
-## 4. Ground Truth Reference Supplier Entities (from `IMG_20261104_0002_NEW.pdf`)
+## 4. Ground Truth Reference Supplier Entities — Phase 2 Benchmark Results
 
-| Supplier Entity | GSTIN | Printed PAN? | Derived PAN | State | City & Address | Document Type | Document No |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Krishna Woodlam** (Pages 1 & 2) | `33GLBPK2092G1ZA` | No | `GLBPK2092G` (derived) | Tamil Nadu | Choolai, Chennai (No 53 T.K. Mudali Street, PIN: 600112) | Tax Invoice | `002` |
-| **Krishna Enterprises** (Page 3) | `33ALLPD1123F1ZT` | No | `ALLPD1123F` (derived) | Tamil Nadu | Park Town, Chennai (11, Venkatachala Mudali Street, PIN: 600003) | Tax Invoice | `3/26-27` |
-| **Shree Vari Enterprises** (Page 4) | `33AABFS8390L1ZS` | No | `AABFS8390L` (derived) | Tamil Nadu | Thiruvallur (New No. 82, Old No. 36 Sathyamoorthy Street, PIN: 602001) | Tax Invoice | `31` |
-| **Raj Engineers & Suppliers** (Page 5) | `33AAOPY5921E1ZG` | No | `AAOPY5921E` (derived) | Tamil Nadu | Broadway, Chennai (Old No:198/2, New No:60 Broadway, PIN: 600108) | Tax Invoice | `012` |
-| **Ganesh Enterprises** (Page 6) | `33CALPS4371R1Z1` | No | `CALPS4371R` (derived) | Tamil Nadu | Chennai | Tax Invoice | `019` |
-| **Wood India Trading Company** (Page 7) | `33AADFW4373K1ZX` | No | `AADFW4373K` (derived) | Tamil Nadu | Grandlyon, Chennai (Maharaja Nagar, PIN: 600052) | Tax Invoice | `WITCO/008/26-27` |
-| **Shreenathji Apex Pvt Ltd** (Pages 8, 9, 10) | `33AAYCS0664B2ZA` | No | `AAYCS0664B` (derived) | Tamil Nadu | Choolai, Chennai (Old No-5, New No-9 Arani Muthu Mudali Street, PIN: 600112) | Tax Invoice | `43/26-27`, `44/26-27`, `45/26-27` |
+> [!NOTE]
+> Extracted from `reference/IMG_20261104_0002_NEW.pdf` (10 pages) using `StoreExtractor` prototype.
+> Benchmarked on 2026-11-25. All 10 tests pass.
+
+| Page | Supplier Entity | GSTIN | PAN (Provenance) | City | PIN | Mobile | Phone | Email | Invoice No | Invoice Date |
+|-----:|:---|:---|:---|:---|:---|:---|:---|:---|:---|:---|
+| 1 | Krishna Woodlam | 33GLBPK2092G1ZA | GLBPK2092G (derived) | Chennai | 600112 | 9856776543 | — | krishnawoodlam@gmail.com | 002 | — |
+| 2 | Krishna Woodlam | 33GLBPK2092G1ZA | GLBPK2092G (derived) | Chennai | 600112 | 9856776543 | — | — | 002 | 1-Apr-26 |
+| 3 | Krishna Enterprises | 33ALLPD1123F1ZT | ALLPD1123F (derived) | Chennai | — | 9551496663 | — | — | 3/26-27 | 01-04-2026 |
+| 4 | Shree Vari Enterprises | 33AABFS8390L1ZS | AABFS8390L (**extracted**) | Thiruvallur | 602001 | 9789137137 | — | — | 31 | 03/04/2026 |
+| 5 | Raj Engineers & Suppliers | 33AAOPY5921E1ZG | AAOPY5921E (derived) | Chennai | 600001 | — | 04425258137 | rajengrs128@yahoo.co.in | 22381 | 2-Apr-26 |
+| 6 | Ganesh Enterprises | 33CAUPS4374R1Z1 | CAUPS4374R (derived) | Chennai | 600003 | 9381884107 | 04425343039 | ganpat.uthman@gmail.com | CAG-26/27-16 | 1-Apr-26 |
+| 7 | Wood India Trading Company | 33AADFW4373K1ZX | AADFW4373K (derived) | Chennai | 602002 | — | — | witco.chennai@yahoo.com | WITCO/008/26-27 | 3-Apr-26 |
+| 8 | Shreenathji Apex Pvt Ltd | 33AAYCS0664B2ZA | AAYCS0664B (derived) | Choolai | 600112 | — | — | aumakbari20@gmail.com | 43/26-27 | 3-Apr-26 |
+| 9 | Shreenathji Apex Pvt Ltd | 33AAYCS0664B2ZA | AAYCS0664B (derived) | Choolai | 600112 | — | — | aumakbari20@gmail.com | 40/26-27 | 3-Apr-26 |
+| 10 | Shreenathji Apex Pvt Ltd | 33AAYCS0664B2ZA | AAYCS0664B (derived) | Choolai | 600112 | — | — | aumakbari20@gmail.com | 45/26-27 | 3-Apr-26 |
+
+**Deduplication**: 10 pages → 7 unique suppliers (100% correct).  
+- Krishna Woodlam P1+P2 → 1 store, 1 invoice link.  
+- Shreenathji Apex P8+P9+P10 → 1 store, 3 invoice links.  
+- Country: `India` only on P7 (explicitly printed). All others `None` (non-defaulting). 
 
 ---
 

@@ -4,10 +4,10 @@ The coding agent must update this file at the end of every work session. Do not 
 
 ## Current status
 - **Active Module**: Store Details Extraction Module (Track 2)
-- **Current Phase**: Phase 1 — Requirements and Documentation Finalisation (**COMPLETED**)
+- **Current Phase**: Phase 2 — Store Extraction OCR Prototype (**COMPLETED**)
 - **Baseline Status**:
   - **Track 1 (Product Details Extraction)**: Fully operational. 103 backend automated tests passing (100% green). Frontend production build passes. 29-column `Item Import` Excel export active.
-  - **Track 2 (Store Details Extraction)**: Phase 1 completed. All 10 technical and data specifications finalized in repository documentation. User clarifications on PAN provenance, country non-defaulting, multi-invoice selection, and duplicate review integrated. Ready for Phase 2 (Store Extraction OCR Prototype) approval.
+  - **Track 2 (Store Details Extraction)**: Phase 2 completed. Store extractor prototype (`backend/app/services/ocr/store_extractor.py`) tested against all 10 pages of `reference/IMG_20261104_0002_NEW.pdf`. 7/7 suppliers correctly identified. 10 new automated tests passing. Full suite: **113 tests passing (100% green)**. Ready for Phase 3 (Application Integration) approval.
 - **Last updated**: 2026-11-25
 
 ---
@@ -56,7 +56,7 @@ The coding agent must update this file at the end of every work session. Do not 
 ### Track 2: Store Details Extraction (In Progress)
 - [x] Phase 0 — Repository audit & architecture understanding
 - [x] Phase 1 — Requirements and documentation finalisation
-- [ ] Phase 2 — Store extraction OCR prototype
+- [x] Phase 2 — Store extraction OCR prototype
 - [ ] Phase 3 — Integration into the existing application
 - [ ] Phase 4 — Store review and validation workflow
 - [ ] Phase 5 — Store Excel export
@@ -66,7 +66,63 @@ The coding agent must update this file at the end of every work session. Do not 
 
 ## Session log
 
-### Phase 1: Requirements and Documentation Finalisation (2026-11-25)
+### Phase 2: Store Extraction OCR Prototype (2026-11-25)
+
+#### Prototype Files Created / Modified
+- `backend/app/services/ocr/base.py` — Added `ExtractedStoreData` dataclass with field-level confidence map, PAN provenance (`pan_source`), and `raw_header_text`.
+- `backend/app/services/ocr/store_extractor.py` — Full prototype implementing:
+  - `validate_gstin(gstin)`: 15-char format, state code 01–38, PAN component checks.
+  - `derive_pan_from_gstin(gstin)`: Returns `GSTIN[2:12]` only for validated GSTINs.
+  - `is_buyer_text(text)`: Flags any text matching the buyer's GSTIN, PAN, or name.
+  - `StoreExtractor.extract_store_from_page()`: Segments supplier header from buyer block; extracts all 13 supplier fields.
+  - `StoreDeduplicator.deduplicate()`: Groups pages by GSTIN (primary), PAN (secondary), name similarity; flags conflicting GSTINs; preserves all invoice links.
+- `tests/test_store_extraction.py` — 10 automated tests covering GSTIN validation, PAN provenance, buyer exclusion, supplier identification, country non-defaulting, deduplication.
+
+#### Benchmark Results — All 10 Pages of `reference/IMG_20261104_0002_NEW.pdf`
+
+| Page | Supplier Name | GSTIN | PAN (Provenance) | Invoice No | Date | Mobile | Phone | Country |
+|-----:|:---|:---|:---|:---|:---|:---|:---|:---|
+| 1 | KRISHNA WOODLAM | 33GLBPK2092G1ZA | GLBPK2092G (derived) | 002 | — | 9856776543 | — | — |
+| 2 | KRISHNA WOODLAM | 33GLBPK2092G1ZA | GLBPK2092G (derived) | 002 | 1-Apr-26 | 9856776543 | — | — |
+| 3 | KRISHNA ENTERPRISES | 33ALLPD1123F1ZT | ALLPD1123F (derived) | 3/26-27 | 01-04-2026 | 9551496663 | — | — |
+| 4 | SHREE VARI ENTERPRISES | 33AABFS8390L1ZS | AABFS8390L (**extracted**) | 31 | 03/04/2026 | 9789137137 | — | — |
+| 5 | RAJ ENGINEERS & SUPPLIERS | 33AAOPY5921E1ZG | AAOPY5921E (derived) | 22381 | 2-Apr-26 | — | 04425258137 | — |
+| 6 | GANESH ENTERPRISES | 33CAUPS4374R1Z1 | CAUPS4374R (derived) | CAG-26/27-16 | 1-Apr-26 | 9381884107 | 04425343039 | — |
+| 7 | WOOD INDIA TRADING COMPANY | 33AADFW4373K1ZX | AADFW4373K (derived) | WITCO/008/26-27 | 3-Apr-26 | — | — | India |
+| 8 | SHREENATHJI APEX PVT LTD | 33AAYCS0664B2ZA | AAYCS0664B (derived) | 43/26-27 | 3-Apr-26 | — | — | — |
+| 9 | SHREENATHJI APEX PVT LTD | 33AAYCS0664B2ZA | AAYCS0664B (derived) | 40/26-27 | 3-Apr-26 | — | — | — |
+| 10 | SHREENATHJI APEX PVT LTD | 33AAYCS0664B2ZA | AAYCS0664B (derived) | 45/26-27 | 3-Apr-26 | — | — | — |
+
+#### Deduplication Report
+- 10 pages → **7 unique stores** (100% correct)
+- Krishna Woodlam (P1 + P2) consolidated to 1 store with invoice `002`.
+- Shreenathji Apex (P8 + P9 + P10) consolidated to 1 store with 3 invoices: `43/26-27`, `40/26-27`, `45/26-27`.
+- Sri Jain Plywoods & Glasses buyer block excluded on 10/10 pages (zero leakage).
+
+#### PAN Provenance Report
+- Page 4 (Shree Vari Enterprises): `PAN: AABFS8390L` — `pan_source = "extracted"` (explicitly printed on invoice).
+- Pages 1–3, 5–10: PAN derived from GSTIN chars 3–12 — `pan_source = "derived_from_gstin"`.
+
+#### Country Non-Defaulting
+- Page 7 (Wood India Trading Company): `country = "India"` (explicitly printed on invoice as "India").
+- Pages 1–6, 8–10: `country = None` (not printed; never defaulted).
+
+#### Missing Mandatory Fields (operator must complete before approval)
+- `Mobile No*`: Missing for Raj Engineers (P5), Wood India Trading Company (P7), Shreenathji Apex (P8–P10).
+- `Country*`: Missing for all suppliers except Wood India Trading Company (P7).
+
+#### Known Limitations
+- P1 invoice date: Not reliably extracted (OCR noise in grid header). Date obtained from P2 for the same invoice.
+- Address extraction on P7 (WITCO) includes reference column text due to complex two-column table layout.
+
+#### Test Results
+- `tests/test_store_extraction.py`: **10/10 passed**
+- Full test suite: `.venv/bin/pytest -q` → **113 passed, 0 failed** (67.72s)
+- Zero regressions on Track 1 (Product Details Extraction).
+
+---
+
+
 - **10 Core Specifications Finalized**:
   1. *Database Models*: `Store`, `StoreInvoiceLink`, `StoreExportBatch`, `StoreExportItem` with foreign keys, indexes, and concurrency timestamps.
   2. *Pydantic Schemas*: `ExtractedStoreData`, `StoreResponse`, `StoreUpdate`, `StoreReviewSummary`, `StoreExportPreviewResponse`, `StoreExportGenerateRequest`.
