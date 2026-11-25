@@ -368,18 +368,25 @@ def validate_store_record(store: Store) -> Dict[str, Any]:
 
 ---
 
-### 4.6 Store Excel Export Engine (`cust.xlsx`)
+### 4.6 Store Excel Export Engine (`cust.xlsx`) — Phase 5 Implemented
 
 - **Authoritative Template**: `reference/cust.xlsx`
-- **Worksheet Name**: `Client Import`
-- **Exporter Class**: `StoreExcelExporter`
+- **Worksheet Name**: `Client Import` (single worksheet, exact 18 columns)
+- **Exporter Class**: `StoreExcelExporter` (`backend/app/services/store_excel_exporter.py`)
+- **Database Models**: `StoreExportBatch` and `StoreExportItem` (`backend/app/models/store_export.py`)
 - **Workflow**:
-  1. Clones `reference/cust.xlsx` to `data/storage/exports/store_export_<timestamp>.xlsx`.
-  2. Verifies sheet `Client Import` and 18 expected header labels.
-  3. Writes rows starting at Row 2.
-  4. Maps operator-selected document number and document type from `linked_invoices`.
-  5. Sets explicit cell types:
+  1. Clones `reference/cust.xlsx` to `data/storage/store_exports/Export_ClientImport_<timestamp>_<id[:8]>.xlsx` via `StorageService`.
+  2. Verifies sheet `Client Import` and 18 expected header labels matching template gold master.
+  3. Validates store eligibility (`approved`, non-conflicting GSTIN, all 5 mandatory fields present, 10-digit mobile, valid invoice link).
+  4. Writes approved rows starting at Row 2.
+  5. Maps operator-selected document number and document type from `linked_invoices` (or falls back to primary linked invoice).
+  6. Sets explicit cell types:
      - Text cells: Full Name, Address, City, State, Country, Email, PAN, GSTIN, Document Type, Document No.
      - Numeric cells: PIN, Phone No, Mobile No, Opening Balance, Credit Limit.
-  6. Creates `StoreExportBatch` record and links exported stores in `StoreExportItem`.
-- **Guarantee**: Exported workbook matches template structure 100% and opens in Excel without corruption warnings.
+  7. Creates `StoreExportBatch` record and links exported stores in `StoreExportItem` for audit traceability.
+- **REST Endpoints**:
+  - `POST /api/export/stores/preview`: Previews eligible vs blocked stores with mapped values and blocking reasons.
+  - `POST /api/export/stores/generate`: Generates `.xlsx` file, writes audit trail, returns batch metadata.
+  - `GET /api/export/stores/batches`: Lists historical batches with store counts, dates, and download links.
+  - `GET /api/export/stores/batches/{batch_id}/download`: Streams the generated `.xlsx` file.
+- **Guarantee**: Exported workbook matches template structure 100%, does not alter `reference/cust.xlsx`, and opens cleanly in Excel without corruption warnings.

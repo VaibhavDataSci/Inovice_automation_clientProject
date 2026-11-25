@@ -15,6 +15,7 @@ import {
   Mail,
   MapPin,
   FileText,
+  FileSpreadsheet,
   Edit3,
   ChevronDown,
   ChevronUp,
@@ -23,6 +24,7 @@ import {
   HelpCircle,
 } from 'lucide-react';
 import { Store, StoreListResponse, StoreUpdate, StoreInvoiceLink } from '../types';
+import StoreExportDashboard from './StoreExportDashboard';
 
 // ---------------------------------------------------------------------------
 // Constants & Validation Rules
@@ -1038,6 +1040,7 @@ function StoreDetailPanel({
 // ---------------------------------------------------------------------------
 
 export default function StoreWorkspace() {
+  const [subTab, setSubTab] = useState<'review' | 'export'>('review');
   const [stores, setStores] = useState<Store[]>([]);
   const [statusSummary, setStatusSummary] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
@@ -1100,6 +1103,31 @@ export default function StoreWorkspace() {
         </div>
 
         <div className="flex items-center gap-3">
+          {/* Sub-tab Navigation */}
+          <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-100">
+            <button
+              onClick={() => setSubTab('review')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition ${
+                subTab === 'review'
+                  ? 'bg-white text-indigo-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Review & Verification
+            </button>
+            <button
+              onClick={() => setSubTab('export')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition flex items-center gap-1.5 ${
+                subTab === 'export'
+                  ? 'bg-white text-indigo-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Excel Export (cust.xlsx)
+            </button>
+          </div>
+
           {lastRefreshed && (
             <span className="text-xs text-slate-400">Updated: {lastRefreshed}</span>
           )}
@@ -1114,98 +1142,114 @@ export default function StoreWorkspace() {
         </div>
       </div>
 
-      {/* Filter Tabs */}
-      <div className="flex border-b border-slate-200 px-6 gap-2 bg-slate-50/50 overflow-x-auto">
-        {statusTabs.map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => setSelectedStatus(tab.key)}
-            className={`flex items-center gap-2 px-4 py-3 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
-              selectedStatus === tab.key
-                ? 'border-indigo-600 text-indigo-700 bg-white'
-                : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-white/60'
-            }`}
-          >
-            {tab.label}
-            <span
-              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                selectedStatus === tab.key
-                  ? 'bg-indigo-100 text-indigo-800'
-                  : 'bg-slate-200/80 text-slate-600'
-              }`}
-            >
-              {tab.count}
-            </span>
-          </button>
-        ))}
-      </div>
-
-      {/* Main Content Area */}
-      {loading && stores.length === 0 ? (
-        <div className="flex-1 p-16 text-center text-slate-400 flex flex-col items-center justify-center">
-          <RefreshCw className="w-8 h-8 animate-spin text-indigo-500 mb-3" />
-          <p className="text-sm font-medium text-slate-600">Loading supplier profiles…</p>
-        </div>
-      ) : stores.length === 0 ? (
-        <div className="flex-1 p-16 text-center flex flex-col items-center justify-center">
-          <div className="bg-slate-100 p-4 rounded-full mb-3 text-slate-400">
-            <Building2 className="w-10 h-10" />
-          </div>
-          <p className="text-base font-bold text-slate-700">No Supplier Records Found</p>
-          <p className="text-xs text-slate-500 max-w-sm mt-1">
-            Upload supplier invoices to extract and manage supplier master records for Sri Jain Plywoods & Glasses.
-          </p>
+      {subTab === 'export' ? (
+        <div className="p-6">
+          <StoreExportDashboard
+            onNavigateToStore={(id) => {
+              const target = stores.find((s) => s.id === id);
+              if (target) {
+                setSelectedStore(target);
+                setSubTab('review');
+              }
+            }}
+          />
         </div>
       ) : (
-        <div className="flex-1 flex overflow-hidden min-h-[580px]">
-          {/* Supplier Master Cards List */}
-          <div
-            className={`overflow-y-auto p-5 transition-all ${
-              selectedStore
-                ? 'w-full md:w-96 border-r border-slate-200 flex-shrink-0'
-                : 'w-full'
-            }`}
-          >
-            <div
-              className={`grid gap-3.5 ${
-                selectedStore
-                  ? 'grid-cols-1'
-                  : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
-              }`}
-            >
-              {stores.map((s) => (
-                <StoreCard
-                  key={s.id}
-                  store={s}
-                  isSelected={selectedStore?.id === s.id}
-                  onSelect={() => setSelectedStore(s)}
-                />
-              ))}
-            </div>
+        <>
+          {/* Filter Tabs */}
+          <div className="flex border-b border-slate-200 px-6 gap-2 bg-slate-50/50 overflow-x-auto">
+            {statusTabs.map((tab) => (
+              <button
+                key={tab.key}
+                onClick={() => setSelectedStatus(tab.key)}
+                className={`flex items-center gap-2 px-4 py-3 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
+                  selectedStatus === tab.key
+                    ? 'border-indigo-600 text-indigo-700 bg-white'
+                    : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                }`}
+              >
+                {tab.label}
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    selectedStatus === tab.key
+                      ? 'bg-indigo-100 text-indigo-800'
+                      : 'bg-slate-200/80 text-slate-600'
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            ))}
           </div>
 
-          {/* Supplier Detail & Editing Panel */}
-          {selectedStore ? (
-            <div className="flex-1 overflow-hidden p-5 bg-slate-50/40">
-              <StoreDetailPanel
-                store={selectedStore}
-                allStores={stores}
-                onClose={() => setSelectedStore(null)}
-                onUpdated={fetchStores}
-              />
+          {/* Main Content Area */}
+          {loading && stores.length === 0 ? (
+            <div className="flex-1 p-16 text-center text-slate-400 flex flex-col items-center justify-center">
+              <RefreshCw className="w-8 h-8 animate-spin text-indigo-500 mb-3" />
+              <p className="text-sm font-medium text-slate-600">Loading supplier profiles…</p>
+            </div>
+          ) : stores.length === 0 ? (
+            <div className="flex-1 p-16 text-center flex flex-col items-center justify-center">
+              <div className="bg-slate-100 p-4 rounded-full mb-3 text-slate-400">
+                <Building2 className="w-10 h-10" />
+              </div>
+              <p className="text-base font-bold text-slate-700">No Supplier Records Found</p>
+              <p className="text-xs text-slate-500 max-w-sm mt-1">
+                Upload supplier invoices to extract and manage supplier master records for Sri Jain Plywoods & Glasses.
+              </p>
             </div>
           ) : (
-            <div className="hidden md:flex flex-1 items-center justify-center text-center p-8 text-slate-400 bg-slate-50/30">
-              <div>
-                <Building2 className="w-12 h-12 mx-auto text-slate-300 mb-2" />
-                <p className="text-sm font-semibold text-slate-600">Select a Supplier</p>
-                <p className="text-xs text-slate-400 max-w-xs mt-1">
-                  Click any supplier card on the left to verify details, make manual corrections, and approve.
-                </p>
+            <div className="flex-1 flex overflow-hidden min-h-[580px]">
+              {/* Supplier Master Cards List */}
+              <div
+                className={`overflow-y-auto p-5 transition-all ${
+                  selectedStore
+                    ? 'w-full md:w-96 border-r border-slate-200 flex-shrink-0'
+                    : 'w-full'
+                }`}
+              >
+                <div
+                  className={`grid gap-3.5 ${
+                    selectedStore
+                      ? 'grid-cols-1'
+                      : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+                  }`}
+                >
+                  {stores.map((s) => (
+                    <StoreCard
+                      key={s.id}
+                      store={s}
+                      isSelected={selectedStore?.id === s.id}
+                      onSelect={() => setSelectedStore(s)}
+                    />
+                  ))}
+                </div>
               </div>
+
+              {/* Supplier Detail & Editing Panel */}
+              {selectedStore ? (
+                <div className="flex-1 overflow-hidden p-5 bg-slate-50/40">
+                  <StoreDetailPanel
+                    store={selectedStore}
+                    allStores={stores}
+                    onClose={() => setSelectedStore(null)}
+                    onUpdated={fetchStores}
+                  />
+                </div>
+              ) : (
+                <div className="hidden md:flex flex-1 items-center justify-center text-center p-8 text-slate-400 bg-slate-50/30">
+                  <div>
+                    <Building2 className="w-12 h-12 mx-auto text-slate-300 mb-2" />
+                    <p className="text-sm font-semibold text-slate-600">Select a Supplier</p>
+                    <p className="text-xs text-slate-400 max-w-xs mt-1">
+                      Click any supplier card on the left to verify details, make manual corrections, and approve.
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
           )}
-        </div>
+        </>
       )}
     </div>
   );

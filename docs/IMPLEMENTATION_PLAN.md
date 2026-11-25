@@ -72,19 +72,22 @@ Work must proceed **one approved phase at a time**. After each phase, a detailed
 
 ---
 
-## Phase 5 — Store Excel Export (**NEXT PHASE**)
+## Phase 5 — Store Excel Export (**COMPLETED**)
 **Objective:** Build and verify the authoritative 18-column Excel export engine for store data.
-- Implement `StoreExcelExporter` cloning `reference/cust.xlsx`.
-- Enforce worksheet name `Client Import`, exactly 18 columns, exact headers, and data formatting.
-- Implement export endpoints: `POST /api/export/stores/preview`, `POST /api/export/stores/generate`, `GET /api/export/stores/download/{id}`.
-- Implement front-end `StoreExportDashboard.tsx` with selection checklist and batch history.
-- Ensure each approved supplier appears exactly once in the export workbook.
-- Verify exported workbooks open cleanly in Excel without warnings.
-- **Gate:** Generated `cust.xlsx` export validated against openpyxl; columns, headers, and types match 100%.
+- [x] Implement `StoreExcelExporter` cloning `reference/cust.xlsx` (`backend/app/services/store_excel_exporter.py`).
+- [x] Enforce worksheet name `Client Import`, exactly 18 columns, exact headers, and data formatting.
+- [x] Implement export endpoints: `POST /api/export/stores/preview`, `POST /api/export/stores/generate`, `GET /api/export/stores/batches`, `GET /api/export/stores/batches/{id}/download`.
+- [x] Implement front-end `StoreExportDashboard.tsx` with selection checklist, batch history, and mapped values preview drawer.
+- [x] Ensure each approved supplier appears exactly once in the export workbook (deduplication in export batch).
+- [x] Strict export eligibility gating: unapproved stores, stores with unresolved conflicting GSTINs, or missing mandatory fields are blocked.
+- [x] Operator invoice reference selection: preserves multi-invoice associations, allows overriding default source invoice.
+- [x] Database traceability: `StoreExportBatch` and `StoreExportItem` entities track export history and invoice references used.
+- [x] Verify exported workbooks open cleanly in Excel/openpyxl without warnings.
+- **Gate:** Generated `cust.xlsx` export validated against openpyxl; columns, headers, and types match 100% (26/26 tests passing in `tests/test_store_export.py`).
 
 ---
 
-## Phase 6 — End-to-End Testing & Regression Verification
+## Phase 6 — End-to-End Testing & Regression Verification (**NEXT PHASE**)
 **Objective:** Comprehensive end-to-end testing, cross-module regression verification, and documentation wrap-up.
 - Test full multi-invoice workflow for both Product and Store tracks.
 - Verify that uploading multiple invoices from the same supplier extracts products per line item and stores per unique entity.

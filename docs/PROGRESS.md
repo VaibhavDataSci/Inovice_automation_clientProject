@@ -4,13 +4,13 @@ The coding agent must update this file at the end of every work session. Do not 
 
 ## Current status
 - **Active Module**: Store Details Extraction Module (Track 2)
-- **Current Phase**: Phase 4 — Store Review & Validation UI Enhancement (**COMPLETED**)
+- **Current Phase**: Phase 5 — Store Excel Export (**COMPLETED**)
 - **Baseline Status**:
   - **Track 1 (Product Details Extraction)**: Fully operational. 103 backend automated tests passing (100% green). Frontend production build passes. 29-column `Item Import` Excel export active.
-  - **Track 2 (Store Details Extraction)**: Phase 4 completed. Full review, validation, manual enrichment, primary invoice selection, duplicate resolution, and approval gating workflows implemented and verified.
-  - **Full test suite**: **163 tests passing (100% green)** in 67.71s.
-  - **Frontend build**: Production build passes cleanly with 0 TypeScript errors (`tsc -b && vite build` in 1.28s).
-  - **Ready for**: Phase 5 (Store Excel Export).
+  - **Track 2 (Store Details Extraction)**: Phase 5 completed. Full store export pipeline implemented using `cust.xlsx`, 18-column mapping, export eligibility gating, operator invoice selection, batch history, and frontend export dashboard.
+  - **Full test suite**: **189 tests passing (100% green)** in 71.31s.
+  - **Frontend build**: Production build passes cleanly with 0 TypeScript errors (`tsc -b && vite build` in 1.41s).
+  - **Ready for**: Phase 6 (End-to-End Testing & Regression Verification).
 - **Last updated**: 2026-11-25
 
 ---
@@ -62,12 +62,46 @@ The coding agent must update this file at the end of every work session. Do not 
 - [x] Phase 2 — Store extraction OCR prototype
 - [x] Phase 3 — Integration into the existing application
 - [x] Phase 4 — Store review and validation workflow
-- [ ] Phase 5 — Store Excel export
+- [x] Phase 5 — Store Excel export
 - [ ] Phase 6 — End-to-end testing and regression verification
 
 ---
 
 ## Session log
+
+### Phase 5: Store Excel Export Using cust.xlsx (2026-11-25)
+
+#### Features & Improvements Delivered
+- **Excel Template Preservation (`reference/cust.xlsx`)**:
+  - Inspected template using openpyxl: verified worksheet name `Client Import` and exact 18-column structure (Columns A through R) with multi-line headers and parenthesized constraints.
+  - Verified no sample records exist in template (`max_row == 1`); preserved original styles, widths, and cell formatting.
+  - Enforced strict cloning architecture: `StoreExcelExporter` clones `reference/cust.xlsx` into `data/storage/store_exports/Export_ClientImport_<timestamp>_<id[:8]>.xlsx` via `StorageService`.
+- **Database Models & Schemas**:
+  - `StoreExportBatch` (`backend/app/models/store_export.py`): tracks `id`, `filename`, `file_path`, `store_count`, `store_ids` (JSON), `invoice_references` (JSON), `exported_by`, `created_at`.
+  - `StoreExportItem` (`backend/app/models/store_export.py`): tracks `id`, `batch_id`, `store_id`, `selected_invoice_id`, `document_no_used`, `document_type_used`.
+  - Pydantic schemas (`backend/app/schemas/store_export.py`): `StoreExportPreviewItem`, `StoreExportPreviewResponse`, `StoreExportGenerateRequest`, `StoreExportBatchResponse`, `StoreExportHistoryResponse`.
+- **Backend Service (`backend/app/services/store_excel_exporter.py`)**:
+  - `validate_store_for_export(store, selected_invoice_id)`: Enforces `approved` review status, 0 `conflicting_gstin`, 5 mandatory fields (`full_name`, `address`, `state`, `country`, `mobile_no`), 10-digit mobile number, and valid linked invoice reference.
+  - `map_store_to_18_columns(store, link)`: Exact field-to-column mapping adhering to `docs/EXCEL_MAPPING.md`.
+  - `get_preview(db, store_ids, invoice_selections)`: Previews eligible vs blocked counts, blocking reasons, and mapped values.
+  - `export_stores(db, store_ids, invoice_selections, storage, exported_by)`: Clones template, validates worksheet `Client Import` and 18 headers, writes approved store rows, records batch and items, saves via storage service.
+  - Deduplication: One row per unique approved supplier entity in an export workbook.
+- **REST API Endpoints (`backend/app/api/routes/store_export.py`)**:
+  - `POST /api/export/stores/preview`: Validates selection and returns item-level eligibility breakdown.
+  - `POST /api/export/stores/generate`: Generates export file, writes audit trail, returns HTTP 200 or HTTP 422 if 0 eligible stores.
+  - `GET /api/export/stores/batches`: Lists historical batches with store counts, dates, and download links.
+  - `GET /api/export/stores/batches/{batch_id}/download`: Serves exported `.xlsx` file with `Content-Disposition: attachment`.
+- **Frontend Export UI (`frontend/src/components/StoreExportDashboard.tsx` & `StoreWorkspace.tsx`)**:
+  - Sub-tab switcher in Store Details: "Review & Verification" and "Excel Export (cust.xlsx)".
+  - Selection checklist with "Select All Eligible", search/filter, and eligibility status badges (`Eligible`, `Unapproved`, `Missing Fields`).
+  - Statistics overview cards: Total Suppliers, Eligible for Export, Blocked (Unapproved / Incomplete), Total Export Batches.
+  - Interactive Preview Table with source invoice selector dropdown per supplier and "View Mapped Values" slide-over drawer showing exact 18 Excel columns.
+  - "Generate Client Import (.xlsx)" primary action with instant download trigger and toast notification.
+  - Historical Export Batches panel with batch ID, timestamp, store count, and one-click "Download Excel" button.
+- **Testing & Verification**:
+  - Created 26 automated tests in `tests/test_store_export.py` covering template preservation, 18-column mapping, non-defaulting country, export eligibility gating, invoice reference override, multi-store export, API endpoints, database traceability, and product export regression guard.
+  - Full test suite: **189 passed, 0 failed** in 71.31s (100% green; zero regressions on Product Details).
+  - Frontend production build: `npm run build` completed in 1.41s with **0 errors**.
 
 ### Phase 4: Store Review & Validation UI Enhancement (2026-11-25)
 

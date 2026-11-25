@@ -90,3 +90,6 @@ This document defines the field-level transformation contracts for the two indep
    - Product workbook never contains store metadata columns.
    - Store workbook never contains product line items.
    - Each workbook strictly follows its respective 29-column or 18-column specification.
+4. **Phase 5 Implementation Status**:
+   - The 18-column `cust.xlsx` mapping is **Fully Implemented and Verified** in Phase 5 via `StoreExcelExporter` (`backend/app/services/store_excel_exporter.py`).
+   - Verified by 26 automated tests in `tests/test_store_export.py` confirming column headers, sheet name `Client Import`, cell types, non-defaulting country, and absence of string `"None"`.

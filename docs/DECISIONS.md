@@ -228,3 +228,27 @@ Record business/technical decisions with date, rationale, alternatives, and appr
   - Date: 2026-11-25
   - Decision: Expose `field_confidences` (JSON dict of field extraction confidences) and `raw_header_text` in `StoreResponse` so the review workspace can display OCR confidence badges and allow the operator to inspect the raw OCR text snippet during audit.
   - Status: Implemented & Verified.
+
+---
+
+### Approved Store Details Module Decisions (Phase 5 Store Excel Export)
+
+- **Authoritative Template Preservation Architecture (`reference/cust.xlsx`):**
+  - Date: 2026-11-25
+  - Decision: Clone `reference/cust.xlsx` directly using `openpyxl.load_workbook`. Before writing data, verify that the workbook contains the exact worksheet name `Client Import` and all 18 exact multi-line header labels. Never create the workbook from scratch or alter existing column widths, cell formatting, or header labels.
+  - Status: Implemented & Verified (`tests/test_store_export.py::TestTemplatePreservation`).
+
+- **Strict Export Eligibility Gating:**
+  - Date: 2026-11-25
+  - Decision: Export eligibility requires: (1) `store.review_status == "approved"`, (2) `store.duplicate_status != "conflicting_gstin"`, (3) all 5 mandatory fields (`full_name`, `address`, `state`, `country`, `mobile_no`) present, (4) `mobile_no` strictly 10 digits, and (5) a valid linked invoice reference. Generating an export batch with zero eligible stores is blocked with HTTP 422 Unprocessable Content.
+  - Status: Implemented & Verified (`tests/test_store_export.py::TestExportEligibility`).
+
+- **Operator Invoice Reference Selection with Default Fallback:**
+  - Date: 2026-11-25
+  - Decision: When exporting, the exporter defaults to the store's primary linked invoice reference (`is_primary = True`), but accepts an optional `invoice_selections` mapping `{store_id: invoice_id}` allowing operators to choose any linked invoice for the export row's Document No and Document Type. If an unlinked invoice is specified, it is safely rejected with a descriptive error.
+  - Status: Implemented & Verified (`tests/test_store_export.py::TestInvoiceReferenceSelection`).
+
+- **Batch Traceability and Persistent Storage:**
+  - Date: 2026-11-25
+  - Decision: Persist export batches in `store_export_batches` and item associations in `store_export_items` with full metadata (`store_ids`, `invoice_references`, `exported_by`, `filename`, `file_path`). Save files under `data/storage/store_exports/` with filename pattern `Export_ClientImport_<timestamp>_<id[:8]>.xlsx` via the abstracted `StorageService`.
+  - Status: Implemented & Verified (`tests/test_store_export.py::TestStoreExportTraceability`).

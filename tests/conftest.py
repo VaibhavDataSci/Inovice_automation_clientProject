@@ -65,6 +65,12 @@ def client(test_db_session, test_storage, monkeypatch):
     import backend.app.services.excel_exporter as exporter_module
     monkeypatch.setattr(exporter_module, "get_storage_service", lambda: test_storage)
 
+    import backend.app.api.routes.store_export as store_export_route_module
+    monkeypatch.setattr(store_export_route_module, "get_storage_service", lambda: test_storage)
+
+    import backend.app.services.store_excel_exporter as store_exporter_module
+    monkeypatch.setattr(store_exporter_module, "get_storage_service", lambda: test_storage)
+
     with TestClient(app) as test_client:
         yield test_client
 

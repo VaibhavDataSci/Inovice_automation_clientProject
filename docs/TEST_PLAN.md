@@ -73,24 +73,42 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
 - [x] **Optimistic Concurrency**:
   - `PATCH /api/stores/{id}` validates `expected_updated_at` against current record timestamp, preventing concurrent overwrite conflicts.
 
-### D. Store Excel Export Engine Tests — `cust.xlsx` (Phase 5 — Upcoming)
-- [ ] **Authoritative Template Preservation**:
+### D. Store Excel Export Engine Tests — `cust.xlsx` (Phase 5 — COMPLETED)
+- [x] **Authoritative Template Preservation** (`tests/test_store_export.py::TestTemplatePreservation`):
   - Verify exported workbook clones `reference/cust.xlsx`.
   - Confirms exact worksheet name `Client Import`.
   - Confirms exactly 18 columns (A through R) in exact order.
   - Confirms header cells match multi-line text and parenthesized constraints.
-- [ ] **Export Eligibility & Uniqueness**:
+  - Verifies template sample rows are not exported.
+- [x] **Field Mapping Accuracy** (`tests/test_store_export.py::TestFieldMapping`):
+  - All 18 columns mapped correctly to matching template headers.
+  - Optional fields left blank (`None`) when unavailable.
+  - Country non-defaulting policy verified (missing country remains blank, not "India").
+- [x] **Export Eligibility & Uniqueness** (`tests/test_store_export.py::TestExportEligibility`, `TestMultiStoreExport`):
   - Only approved stores are exported; unapproved stores are blocked.
+  - Missing mandatory fields (Full Name, Address, State, Country, Mobile No) block export.
+  - Invalid mobile format (< 10 digits) blocks export.
+  - Unresolved `conflicting_gstin` blocks export.
+  - Attempting export with 0 eligible stores raises `ValueError` / returns HTTP 422.
   - Each approved supplier entity appears exactly once in the export workbook.
-- [ ] **Data Types & Integrity**:
-  - Numeric cells for PIN, Phone, Mobile No, Opening Balance, Credit Limit.
-  - Absence of string `"None"` cells.
-  - Exported `.xlsx` opens cleanly in openpyxl without corruption warnings.
+- [x] **Invoice Reference Selection & Association** (`tests/test_store_export.py::TestInvoiceReferenceSelection`):
+  - Default primary invoice reference used when no override is specified.
+  - Operator-selected invoice override correctly reflected in Document Type and Document No.
+  - Selecting an invoice not linked to the store is rejected.
+- [x] **REST API & Traceability Flow** (`tests/test_store_export.py::TestStoreExportAPI`, `TestStoreExportTraceability`):
+  - `POST /api/export/stores/preview` returns correct breakdown of eligible vs blocked stores.
+  - `POST /api/export/stores/generate` creates batch, exports file, and returns batch metadata.
+  - `GET /api/export/stores/batches` lists historical exports.
+  - `GET /api/export/stores/batches/{id}/download` serves the generated `.xlsx` file.
+  - `StoreExportBatch` and `StoreExportItem` records persist in database.
+- [x] **Product Export Regression Guard** (`tests/test_store_export.py::TestProductExportRegressionGuard`):
+  - Product Master Data template (`reference/Product_Master_Data.xlsx`) remains unaltered with exactly 29 columns and sheet `Item Import`.
 
-### E. Cross-Track Regression Test (Phase 4 — COMPLETED)
+### E. Cross-Track Regression Test (Phase 5 — COMPLETED)
 - [x] **Phase 2 prototype baseline**: `.venv/bin/pytest -q` → **113 passed, 0 failed**.
 - [x] **Phase 3 integration**: `.venv/bin/pytest -q` → **157 passed, 0 failed**.
-- [x] **Phase 4 UI review & validation**: `.venv/bin/pytest -q` → **163 passed, 0 failed** in 67.71s (0 regressions on Track 1).
+- [x] **Phase 4 UI review & validation**: `.venv/bin/pytest -q` → **163 passed, 0 failed** in 67.71s.
+- [x] **Phase 5 Store Excel export**: `.venv/bin/pytest -q` → **189 passed, 0 failed** in 71.31s (0 regressions on Track 1).
 
 ---
 
@@ -102,12 +120,14 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
 - [x] Corrections and approvals persist (`tests/test_review.py::TestPersistenceAfterRestart::test_corrections_persist`).
 - [x] Invoice metadata is not added to product export (`tests/test_export.py::TestTemplatePreservation::test_exact_29_columns_in_template`).
 - [x] Export contains approved rows only (`tests/test_export.py::TestExportEligibilityAndBlocking`).
+- [x] Store export contains approved stores only and preserves 18-column `cust.xlsx` (`tests/test_store_export.py`).
 
 ---
 
 ## Current Test Execution Log
-- `./.venv/bin/pytest -q` — **163 passed, 14 warnings** in 67.71s (Phase 4 — 2026-11-25).
-  - 50 Store database, repository, API, primary invoice selection, and validation tests in `tests/test_stores.py`: 50/50 passed.
-  - 10 Phase 2 prototype tests in `tests/test_store_extraction.py`: 10/10 passed.
+- `./.venv/bin/pytest -q` — **189 passed, 15 warnings** in 71.31s (Phase 5 — 2026-11-25).
+  - 26 Store Excel export tests in `tests/test_store_export.py`: 26/26 passed.
+  - 50 Store database, repository, API, and validation tests in `tests/test_stores.py`: 50/50 passed.
+  - 10 Store extraction prototype tests in `tests/test_store_extraction.py`: 10/10 passed.
   - 103 existing Product Details tests: 103/103 passed (zero regressions).
-- `cd frontend && npm run build` — **passed with 0 errors** in 1.28s (`tsc -b && vite build`).
+- `cd frontend && npm run build` — **passed with 0 errors** in 1.41s (`tsc -b && vite build`).

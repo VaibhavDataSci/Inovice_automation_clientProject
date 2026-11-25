@@ -271,3 +271,49 @@ export interface StoreUpdate {
   expected_updated_at?: string | null;
 }
 
+export interface StoreExportPreviewItem {
+  store_id: string;
+  full_name: string;
+  gstin?: string | null;
+  is_eligible: boolean;
+  missing_fields: string[];
+  selected_invoice_id?: string | null;
+  selected_document_no?: string | null;
+  selected_document_type?: string | null;
+  review_status: string;
+  duplicate_status: string;
+  duplicate_note?: string | null;
+  mapped_values: Record<string, unknown>;
+}
+
+export interface StoreExportPreviewResponse {
+  total_selected: number;
+  eligible_count: number;
+  blocked_count: number;
+  items: StoreExportPreviewItem[];
+  can_export: boolean;
+}
+
+export interface StoreExportGenerateRequest {
+  store_ids?: string[] | null;
+  invoice_selections?: Record<string, string>;
+  exported_by?: string | null;
+}
+
+export interface StoreExportBatchResponse {
+  id: string;
+  filename: string;
+  store_count: number;
+  store_ids: string[];
+  invoice_references?: Record<string, string> | null;
+  exported_by?: string | null;
+  created_at: string;
+  download_url: string;
+}
+
+export interface StoreExportHistoryResponse {
+  total: number;
+  batches: StoreExportBatchResponse[];
+}
+
+
