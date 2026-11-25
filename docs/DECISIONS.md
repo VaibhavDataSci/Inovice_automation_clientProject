@@ -195,3 +195,22 @@ Record business/technical decisions with date, rationale, alternatives, and appr
   - Date: 2026-11-25
   - Decision: GSTIN is the sole automatic primary key match. PAN is secondary. High similarity on name/address triggers a `suspected_duplicate` status, requiring explicit operator review to merge or keep separate. Conflicting GSTINs always require human review.
   - Status: Approved & Documented.
+
+---
+
+### Approved Store Details Module Decisions (Phase 3 Integration)
+
+- **Store Extraction Error Isolation from Product Extraction:**
+  - Date: 2026-11-25
+  - Decision: Store extraction and persistence are executed strictly after product line-item extraction and commit. If any exception occurs during store extraction or store upsert, only the store transaction is rolled back, leaving product rows intact and committed. Product Details functionality cannot be broken or regressed by store extraction errors.
+  - Status: Implemented & Verified (`tests/test_stores.py::TestExtractionIsolation`).
+
+- **Protection of Manually-Edited Stores from Later OCR Runs:**
+  - Date: 2026-11-25
+  - Decision: If an operator manually edits a Store entity (`is_manually_edited = True`), subsequent OCR extractions from new invoices from that same supplier will only fill previously blank fields and will never overwrite values the human operator corrected.
+  - Status: Implemented & Verified (`tests/test_stores.py::TestStoreRepositoryUpsert::test_manually_edited_store_not_overwritten`).
+
+- **SQLAlchemy Metadata Auto-Creation for SQLite:**
+  - Date: 2026-11-25
+  - Decision: The application uses `Base.metadata.create_all(bind=engine)` on startup to create `stores` and `store_invoice_links` tables automatically without requiring Alembic migration scripts, remaining consistent with existing tables (`invoices`, `product_rows`, `export_batches`).
+  - Status: Implemented & Verified.

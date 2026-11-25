@@ -195,4 +195,77 @@ export interface ExportHistoryResponse {
   batches: ExportBatchResponse[];
 }
 
+// ---------------------------------------------------------------------------
+// Store Details (Track 2)
+// ---------------------------------------------------------------------------
+
+export interface StoreInvoiceLink {
+  id: string;
+  invoice_id: string;
+  invoice_number?: string | null;
+  invoice_date?: string | null;
+  document_type?: string | null;
+  is_primary: boolean;
+  linked_at: string;
+}
+
+export interface Store {
+  id: string;
+  full_name?: string | null;
+  address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  country?: string | null;
+  pin?: string | null;
+  email_id?: string | null;
+  phone_no?: string | null;
+  mobile_no?: string | null;
+  pan_no?: string | null;
+  pan_source: string;
+  gstin?: string | null;
+  default_document_type?: string | null;
+  default_document_no?: string | null;
+  dob?: string | null;
+  anniversary_date?: string | null;
+  opening_balance?: number | null;
+  credit_allowed?: string | null;
+  credit_limit?: number | null;
+  review_status: 'pending' | 'needs_review' | 'approved';
+  duplicate_status: 'unique' | 'suspected_duplicate' | 'conflicting_gstin';
+  duplicate_note?: string | null;
+  is_manually_edited: boolean;
+  validation_statuses: Record<string, string>;
+  blocking_fields: string[];
+  linked_invoices: StoreInvoiceLink[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StoreListResponse {
+  total: number;
+  items: Store[];
+  status_summary: Record<string, number>;
+}
+
+export interface StoreUpdate {
+  full_name?: string | null;
+  address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  country?: string | null;
+  pin?: string | null;
+  email_id?: string | null;
+  phone_no?: string | null;
+  mobile_no?: string | null;
+  pan_no?: string | null;
+  gstin?: string | null;
+  default_document_type?: string | null;
+  default_document_no?: string | null;
+  dob?: string | null;
+  anniversary_date?: string | null;
+  opening_balance?: number | null;
+  credit_allowed?: string | null;
+  credit_limit?: number | null;
+  expected_updated_at?: string | null;
+}
 

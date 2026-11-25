@@ -9,6 +9,7 @@ from backend.app.models.invoice import Invoice
 from backend.app.models.product_row import ProductRow
 from backend.app.services.storage import StorageService
 from backend.app.services.ocr import OCRProvider, TesseractOCRProvider
+from backend.app.services.store_repository import StoreRepository
 from backend.app.schemas.product_row import ExtractionSummaryResponse, ProductRowResponse
 
 logger = logging.getLogger(__name__)
@@ -19,6 +20,7 @@ class ExtractionService:
 
     def __init__(self, ocr_provider: Optional[OCRProvider] = None):
         self.ocr_provider = ocr_provider or TesseractOCRProvider()
+        self.store_repo: Optional[StoreRepository] = None  # injected per-request
 
     def extract_invoice(
         self,
@@ -148,6 +150,32 @@ class ExtractionService:
             invoice.processing_status = "extracted"
             db.commit()
             db.refresh(invoice)
+
+            # --- Track 2: Persist store/supplier records ---
+            # Runs AFTER product rows are committed; failure is isolated.
+            store_extraction_error: str | None = None
+            stores_upserted = 0
+            try:
+                store_repo = StoreRepository(db)
+                for store_data in result.stores:
+                    if store_data.full_name or store_data.gstin:
+                        store_repo.upsert_from_extraction(store_data, invoice.id)
+                        stores_upserted += 1
+                db.commit()
+                logger.info(
+                    "Store extraction: upserted %d store(s) for invoice %s",
+                    stores_upserted,
+                    invoice_id,
+                )
+            except Exception as store_exc:
+                # Store failure must NOT roll back product rows already committed
+                db.rollback()
+                store_extraction_error = str(store_exc)
+                logger.warning(
+                    "Store extraction failed for invoice %s (product rows preserved): %s",
+                    invoice_id,
+                    store_exc,
+                )
 
             # Build response
             return ExtractionSummaryResponse(

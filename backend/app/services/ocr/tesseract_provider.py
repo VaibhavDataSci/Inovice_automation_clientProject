@@ -9,6 +9,7 @@ import pytesseract
 
 from backend.app.services.ocr.base import OCRProvider, ExtractedDocumentResult
 from backend.app.services.ocr.parser import InvoiceParser
+from backend.app.services.ocr.store_extractor import StoreExtractor, StoreDeduplicator
 
 
 class TesseractOCRProvider(OCRProvider):
@@ -17,9 +18,15 @@ class TesseractOCRProvider(OCRProvider):
     def __init__(self, dpi: int = 200):
         self.dpi = dpi
         self.parser = InvoiceParser()
+        self.store_extractor = StoreExtractor()
 
     def extract_document(self, pdf_bytes: bytes) -> ExtractedDocumentResult:
-        """Process PDF bytes through Tesseract OCR and extract structured invoice information."""
+        """Process PDF bytes through Tesseract OCR and extract structured invoice information.
+
+        Track 1: Product line items extracted by InvoiceParser.
+        Track 2: Supplier/store details extracted by StoreExtractor per page, then deduplicated.
+        Both tracks reuse the same OCR text — no double-OCR.
+        """
         doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
         pages_raw: List[Dict[str, Any]] = []
 
@@ -64,10 +71,28 @@ class TesseractOCRProvider(OCRProvider):
         finally:
             doc.close()
 
-        # Parse raw OCR outputs into structured invoice models
+        # --- Track 1: Parse product line items ---
         result = self.parser.parse_document(
             pages_raw=pages_raw,
             engine_name="Tesseract 5.5.4 + PyMuPDF",
         )
-        return result
 
+        # --- Track 2: Extract store details per page, then deduplicate ---
+        per_page_stores = []
+        for p in pages_raw:
+            try:
+                store_data = self.store_extractor.extract_store_from_page(
+                    tess_text=p["text"],
+                    mupdf_text=p.get("mupdf_text", ""),
+                    page_num=p["page_number"],
+                )
+                per_page_stores.append(store_data)
+            except Exception:
+                # Store extraction failure must never break product extraction
+                pass
+
+        # Deduplicate into unique suppliers (preserving all invoice links)
+        unique_stores = StoreDeduplicator.deduplicate(per_page_stores)
+        result.stores = [entry["store"] for entry in unique_stores]
+
+        return result

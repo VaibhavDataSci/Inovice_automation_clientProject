@@ -4,10 +4,13 @@ The coding agent must update this file at the end of every work session. Do not 
 
 ## Current status
 - **Active Module**: Store Details Extraction Module (Track 2)
-- **Current Phase**: Phase 2 — Store Extraction OCR Prototype (**COMPLETED**)
+- **Current Phase**: Phase 3 — Store Details Database, API, and Frontend Integration (**COMPLETED**)
 - **Baseline Status**:
   - **Track 1 (Product Details Extraction)**: Fully operational. 103 backend automated tests passing (100% green). Frontend production build passes. 29-column `Item Import` Excel export active.
-  - **Track 2 (Store Details Extraction)**: Phase 2 completed. Store extractor prototype (`backend/app/services/ocr/store_extractor.py`) tested against all 10 pages of `reference/IMG_20261104_0002_NEW.pdf`. 7/7 suppliers correctly identified. 10 new automated tests passing. Full suite: **113 tests passing (100% green)**. Ready for Phase 3 (Application Integration) approval.
+  - **Track 2 (Store Details Extraction)**: Phase 3 completed. Full end-to-end integration of database models (`Store`, `StoreInvoiceLink`), repository (`StoreRepository`), REST API (`/api/stores/*`), OCR pipeline integration, and frontend UI (`StoreWorkspace.tsx`).
+  - **Full test suite**: **157 tests passing (100% green)** in 69.22s.
+  - **Frontend build**: Production build passes cleanly with 0 TypeScript errors (`tsc -b && vite build` in 1.35s).
+  - **Ready for**: Phase 4 (Store Details Review & Approval UI Enhancement).
 - **Last updated**: 2026-11-25
 
 ---
@@ -57,7 +60,7 @@ The coding agent must update this file at the end of every work session. Do not 
 - [x] Phase 0 — Repository audit & architecture understanding
 - [x] Phase 1 — Requirements and documentation finalisation
 - [x] Phase 2 — Store extraction OCR prototype
-- [ ] Phase 3 — Integration into the existing application
+- [x] Phase 3 — Integration into the existing application
 - [ ] Phase 4 — Store review and validation workflow
 - [ ] Phase 5 — Store Excel export
 - [ ] Phase 6 — End-to-end testing and regression verification
@@ -65,6 +68,33 @@ The coding agent must update this file at the end of every work session. Do not 
 ---
 
 ## Session log
+
+### Phase 3: Store Details Database, API, and Frontend Integration (2026-11-25)
+
+#### Architecture & Code Artifacts Created / Modified
+- **Phase 3A — Database & Repository**:
+  - `backend/app/models/store.py`: `Store` (all 18 `cust.xlsx` fields + metadata) and `StoreInvoiceLink` (many-to-one junction with `UniqueConstraint("store_id", "invoice_id")`).
+  - `backend/app/models/__init__.py`: Exported `Store` and `StoreInvoiceLink`.
+  - `backend/app/schemas/store.py`: Pydantic schemas (`StoreResponse`, `StoreListResponse`, `StoreUpdate`, `StoreInvoiceLinkResponse`, `ResolveDuplicateRequest`).
+  - `backend/app/services/store_repository.py`: `StoreRepository` implementing GSTIN-primary/PAN-secondary dedup, name-similarity duplicate detection, invoice link management, field-level validation status computation, approval checks, and duplicate resolution (`keep_separate`, `merge_into`).
+- **Phase 3B — Extraction Pipeline Integration**:
+  - `backend/app/services/ocr/tesseract_provider.py`: Runs Track 2 store extraction alongside Track 1 product extraction using shared OCR text. Store extraction is error-isolated.
+  - `backend/app/services/extraction_service.py`: Persists extracted store entities via `StoreRepository.upsert_from_extraction()`. Preserves product rows on store extraction failure.
+- **Phase 3C — REST API**:
+  - `backend/app/api/routes/stores.py`: Implemented 7 endpoints: `GET /api/stores`, `GET /api/stores/{id}`, `PATCH /api/stores/{id}`, `POST /api/stores/{id}/approve`, `POST /api/stores/{id}/reopen`, `POST /api/stores/{id}/resolve-duplicate`, `DELETE /api/stores/{id}`.
+  - `backend/app/main.py`: Registered `stores_router` under `/api`.
+- **Phase 3D — Frontend Integration**:
+  - `frontend/src/types.ts`: Added `Store`, `StoreInvoiceLink`, `StoreListResponse`, `StoreUpdate` interfaces.
+  - `frontend/src/components/StoreWorkspace.tsx`: Complete Store Review & Approval workspace with store list, detailed editor, status filter tabs, mandatory-field badges, duplicate resolution UI, and linked-invoice view.
+  - `frontend/src/App.tsx`: Tabbed navigation switching between "Product Details" (`ExportDashboard`) and "Store Details" (`StoreWorkspace`).
+
+#### Verification & Test Results
+- `tests/test_stores.py`: **44/44 passed** (covering schema, upsert, dedup, validation, API endpoints, buyer exclusion, failure isolation).
+- Full regression suite: `.venv/bin/pytest -q` → **157 passed, 0 failed** in 69.22s.
+- Frontend build: `cd frontend && npm run build` → **0 errors, build completed in 1.35s**.
+- Zero regressions on Track 1 (Product Details Extraction).
+
+---
 
 ### Phase 2: Store Extraction OCR Prototype (2026-11-25)
 

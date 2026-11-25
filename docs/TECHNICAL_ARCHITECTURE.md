@@ -52,7 +52,9 @@ graph TD
 
 ---
 
-## 4. Track 2: Store Details Subsystem (Phase 1 Specification)
+## 4. Track 2: Store Details Subsystem (Phase 3 Implemented)
+
+> **Implementation Note (Phase 3)**: Fully integrated in the application backend, REST API, and frontend. Models in `backend/app/models/store.py`, repository in `backend/app/services/store_repository.py`, routes in `backend/app/api/routes/stores.py`, extraction in `backend/app/services/extraction_service.py` & `tesseract_provider.py`, and frontend in `frontend/src/components/StoreWorkspace.tsx`. Tested with 44 dedicated tests (`tests/test_stores.py`).
 
 ### 4.1 Database Models & Entity Relationships
 

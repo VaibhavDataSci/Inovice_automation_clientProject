@@ -5,12 +5,17 @@ import {
   CheckCircle2,
   AlertCircle,
   Activity,
+  Building2,
+  Package,
 } from 'lucide-react';
 import UploadZone from './components/UploadZone';
 import InvoiceList from './components/InvoiceList';
 import ReviewWorkspace from './components/ReviewWorkspace';
 import ExportDashboard from './components/ExportDashboard';
+import StoreWorkspace from './components/StoreWorkspace';
 import { Invoice, InvoiceListResponse, HealthStatus } from './types';
+
+type ActiveTab = 'products' | 'stores';
 
 export default function App() {
   const [health, setHealth] = useState<HealthStatus | null>(null);
@@ -23,6 +28,7 @@ export default function App() {
   const [invoicesLoading, setInvoicesLoading] = useState<boolean>(true);
   const [lastRefreshed, setLastRefreshed] = useState<string>('');
   const [reviewingInvoice, setReviewingInvoice] = useState<Invoice | null>(null);
+  const [activeTab, setActiveTab] = useState<ActiveTab>('products');
 
   const checkHealth = async () => {
     setHealthLoading(true);
@@ -172,11 +178,45 @@ export default function App() {
             onOpenReview={(inv) => setReviewingInvoice(inv)}
           />
 
-          {/* Excel Export Dashboard */}
-          <ExportDashboard
-            invoices={invoices}
-            onOpenReview={(inv) => setReviewingInvoice(inv)}
-          />
+          {/* Workflow Tabs: Product Details | Store Details */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="flex border-b border-slate-100">
+              <button
+                onClick={() => setActiveTab('products')}
+                className={`flex items-center gap-2 px-5 py-3 text-sm font-medium border-b-2 transition ${
+                  activeTab === 'products'
+                    ? 'border-emerald-600 text-emerald-700 bg-emerald-50'
+                    : 'border-transparent text-slate-500 hover:text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Package className="w-4 h-4" />
+                Product Details
+              </button>
+              <button
+                onClick={() => setActiveTab('stores')}
+                className={`flex items-center gap-2 px-5 py-3 text-sm font-medium border-b-2 transition ${
+                  activeTab === 'stores'
+                    ? 'border-indigo-600 text-indigo-700 bg-indigo-50'
+                    : 'border-transparent text-slate-500 hover:text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Building2 className="w-4 h-4" />
+                Store Details
+              </button>
+            </div>
+            <div className="p-0">
+              {activeTab === 'products' ? (
+                <div className="p-5">
+                  <ExportDashboard
+                    invoices={invoices}
+                    onOpenReview={(inv) => setReviewingInvoice(inv)}
+                  />
+                </div>
+              ) : (
+                <StoreWorkspace />
+              )}
+            </div>
+          </div>
         </main>
       )}
 

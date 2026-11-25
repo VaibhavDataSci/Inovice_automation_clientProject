@@ -13,6 +13,7 @@ from backend.app.api.routes.health import router as health_router
 from backend.app.api.routes.invoices import router as invoices_router
 from backend.app.api.routes.review import router as review_router
 from backend.app.api.routes.export import router as export_router
+from backend.app.api.routes.stores import router as stores_router
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -64,6 +65,7 @@ def create_app() -> FastAPI:
     app.include_router(invoices_router, prefix="/api")
     app.include_router(review_router, prefix="/api")
     app.include_router(export_router, prefix="/api")
+    app.include_router(stores_router, prefix="/api")
 
     @app.get("/", tags=["Root"])
     def root():

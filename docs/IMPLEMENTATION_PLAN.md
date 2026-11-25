@@ -32,7 +32,7 @@ Work must proceed **one approved phase at a time**. After each phase, a detailed
 
 ---
 
-## Phase 2 — Store Extraction OCR Prototype (**NEXT PHASE**)
+## Phase 2 — Store Extraction OCR Prototype (**COMPLETED**)
 **Objective:** Develop and benchmark supplier entity extraction heuristics against sample supplier invoices.
 - Build extraction heuristics for supplier legal name, physical address, city, state, PIN, phone numbers, mobile numbers, email, PAN, and GSTIN.
 - Validate explicit PAN provenance: tag as `extracted` when printed, or `derived_from_gstin` when derived from `GSTIN[2:12]`.
@@ -41,22 +41,22 @@ Work must proceed **one approved phase at a time**. After each phase, a detailed
 - Test against all 7 reference supplier layouts across the 10-page sample PDF.
 - Measure and report field-level extraction accuracy and missing values.
 - Verify that Sri Jain Plywoods & Glasses (buyer) is strictly excluded with 100% precision.
-- **Gate:** Extraction prototype test report delivered with 100% precision on supplier vs. buyer identification.
+- **Gate:** Extraction prototype test report delivered with 100% precision on supplier vs. buyer identification (10/10 tests passed).
 
 ---
 
-## Phase 3 — Integration into the Existing Application
-**Objective:** Integrate Store extraction into the primary application backend and database.
-- Implement `Store` and `StoreInvoiceLink` SQLAlchemy models with database migration.
-- Extend `ExtractionService` to execute store extraction alongside product extraction during OCR.
-- Implement `StoreResolutionService` enforcing deduplication across multiple invoices and multi-page documents.
-- Ensure re-extracting an invoice is idempotent and does not create duplicate store records.
-- Run complete test suite to verify 0 regressions in Product Details extraction.
-- **Gate:** Automated integration tests passing; backend stores unique suppliers correctly without duplicates.
+## Phase 3 — Integration into the Existing Application (**COMPLETED**)
+**Objective:** Integrate Store extraction into the primary application backend, database, REST API, and frontend.
+- [x] Phase 3A: Implement `Store` and `StoreInvoiceLink` SQLAlchemy models with automatic table creation; implement `StoreRepository` with GSTIN/PAN deduplication, name similarity detection, and invoice link management.
+- [x] Phase 3B: Extend `ExtractionService` and `tesseract_provider.py` to execute store extraction alongside product extraction during OCR, with error isolation protecting product rows.
+- [x] Phase 3C: Implement 7 REST API endpoints in `/api/stores/*` (list, get, patch, approve, reopen, resolve-duplicate, delete).
+- [x] Phase 3D: Implement frontend `StoreWorkspace.tsx` and tabbed navigation in `App.tsx` (`Product Details` vs `Store Details`).
+- [x] Run complete test suite: 157 passed (100% green), 0 regressions on Product Details extraction.
+- **Gate:** Integration tests passing (44/44 in `tests/test_stores.py`); backend stores unique suppliers correctly without duplicates; frontend builds cleanly.
 
 ---
 
-## Phase 4 — Store Review & Validation Workflow
+## Phase 4 — Store Review & Validation Workflow (**NEXT PHASE**)
 **Objective:** Implement human review, manual data entry, and approval gating for store records.
 - Implement Store REST API routes: `GET /api/stores`, `GET /api/stores/{id}`, `PATCH /api/stores/{id}`, `POST /api/stores/{id}/approve`, `POST /api/stores/{id}/reopen`.
 - Implement server-side validation enforcing mandatory fields (`Full Name`, `Address`, `State`, `Country`, `Mobile No`) prior to approval.

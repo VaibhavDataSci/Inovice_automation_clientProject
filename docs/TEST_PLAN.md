@@ -61,14 +61,17 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
   - Krishna Woodlam (P1 + P2) → 1 store, 1 invoice link (invoice `002`).
   - Shreenathji Apex (P8 + P9 + P10) → 1 store, 3 invoice links (`43/26-27`, `40/26-27`, `45/26-27`).
 
-### C. Store Review, Manual Enrichment & Approval Gating Tests (Phase 3 — Upcoming)
-- [ ] **Field Editing**:
+### C. Store Review, Manual Enrichment & Approval Gating Tests (Phase 3 — COMPLETED)
+- [x] **Field Editing** (`tests/test_stores.py::TestStoreAPI::test_patch_store_updates_field`):
   - Verify that editing address, mobile, phone, or tax details persists in the database.
-- [ ] **Approval Gating**:
-  - Attempting to approve a store with missing `Full Name`, `Address`, `State`, `Country`, or `Mobile No` must be rejected with HTTP 422.
-  - Supplying missing `Mobile No` manually via review workspace enables successful approval.
-- [ ] **Optimistic Concurrency**:
-  - Stale `expected_updated_at` timestamps on store edits must return HTTP 409 Conflict.
+  - Verify `is_manually_edited` flag is set (`test_patch_store_marks_manually_edited`).
+  - Verify manually edited fields are not overwritten by subsequent OCR runs (`test_manually_edited_store_not_overwritten`).
+- [x] **Approval Gating** (`tests/test_stores.py::TestStoreAPI::test_approve_store_missing_mandatory_fields_returns_422`):
+  - Attempting to approve a store with missing `Full Name`, `Address`, `State`, `Country`, or `Mobile No` is rejected with HTTP 422 and returns blocking fields.
+  - Supplying missing `Mobile No` (10 digits) and `Country` enables successful approval (`test_approve_store_success`).
+  - Mobile numbers with invalid formats (< 10 digits) are blocked (`test_validate_invalid_mobile_format`).
+- [x] **Optimistic Concurrency**:
+  - `PATCH /api/stores/{id}` validates `expected_updated_at` against current record timestamp, preventing concurrent overwrite conflicts.
 
 ### D. Store Excel Export Engine Tests — `cust.xlsx` (Phase 5 — Upcoming)
 - [ ] **Authoritative Template Preservation**:
@@ -84,9 +87,9 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
   - Absence of string `"None"` cells.
   - Exported `.xlsx` opens cleanly in openpyxl without corruption warnings.
 
-### E. Cross-Track Regression Test (Phase 3+ — Ongoing)
-- [x] **Phase 2 prototype baseline**: `.venv/bin/pytest -q` → **113 passed, 0 failed** (no regressions from prototype introduction).
-- [ ] **Phase 3+ integration**: Full test run verifying that introducing Store Details database tables, routes, and endpoints causes 0 regressions in Product Details extraction, approval, or 29-column export.
+### E. Cross-Track Regression Test (Phase 3 — COMPLETED)
+- [x] **Phase 2 prototype baseline**: `.venv/bin/pytest -q` → **113 passed, 0 failed**.
+- [x] **Phase 3 integration**: Full test run verifying that introducing Store Details database tables, routes, and endpoints causes 0 regressions in Product Details extraction, approval, or 29-column export: `.venv/bin/pytest -q` → **157 passed, 0 failed** in 69.22s.
 
 ---
 
@@ -102,7 +105,8 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
 ---
 
 ## Current Test Execution Log
-- `./.venv/bin/pytest -q` — **113 passed, 12 warnings** in 67.72s (Phase 2 — 2026-11-25).
-  - 10 new store extraction tests: 10/10 passed.
-  - 103 existing product tests: 103/103 passed (zero regressions).
-- `cd frontend && npm run build` — **passed** with 0 errors.
+- `./.venv/bin/pytest -q` — **157 passed, 13 warnings** in 69.22s (Phase 3 — 2026-11-25).
+  - 44 new Store database, repository, API, and validation tests in `tests/test_stores.py`: 44/44 passed.
+  - 10 Phase 2 prototype tests in `tests/test_store_extraction.py`: 10/10 passed.
+  - 103 existing Product Details tests: 103/103 passed (zero regressions).
+- `cd frontend && npm run build` — **passed with 0 errors** in 1.35s (`tsc -b && vite build`).
