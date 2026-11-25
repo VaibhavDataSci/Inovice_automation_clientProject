@@ -87,12 +87,14 @@ Work must proceed **one approved phase at a time**. After each phase, a detailed
 
 ---
 
-## Phase 6 — End-to-End Testing & Regression Verification (**NEXT PHASE**)
-**Objective:** Comprehensive end-to-end testing, cross-module regression verification, and documentation wrap-up.
-- Test full multi-invoice workflow for both Product and Store tracks.
-- Verify that uploading multiple invoices from the same supplier extracts products per line item and stores per unique entity.
-- Run complete automated test suite covering both Product and Store pipelines.
-- Verify frontend TypeScript production build (`npm run build`).
-- Update `docs/PROGRESS.md`, `docs/DECISIONS.md`, and technical documentation.
-- Prepare deployment verification report for client handover.
-- **Gate:** 100% tests passing; zero regressions in Product extraction; Store extraction fully operational.
+## Phase 6 — End-to-End Testing & Regression Verification (**COMPLETED**)
+**Objective:** Comprehensive end-to-end testing, cross-module regression verification, client handover documentation, and deployment readiness.
+- [x] Test full dual-track end-to-end workflow: single invoice upload -> shared OCR -> independent product & store review and enrichment -> approval gating -> dual independent Excel exports -> openpyxl content validation.
+- [x] Multi-invoice and supplier deduplication testing: multiple invoices from same supplier, distinct suppliers in same batch, same GSTIN name variations, PAN fallback, conflicting GSTINs, manual duplicate resolution actions (`keep_separate`, `merge_into`).
+- [x] Critical Excel number-format validation: verified leading-zero preservation on PIN (`012345`), Phone No (`0442345678`), Mobile No (`9876543210` 10 digits), Document No (`002`); explicit text number format `@` applied without truncation; empty cells contain no string `"None"`; numeric fields (`Opening Balance`, `Credit Limit`) remain numeric floats.
+- [x] Failure, error isolation & recovery testing: invalid/corrupted/0-byte PDF uploads, store/product error isolation during OCR, unapproved/incomplete store export blocking (HTTP 422), nonexistent batch downloads (HTTP 404).
+- [x] Data integrity, raw OCR retention, edit protection, and security: PDF storage persistence, raw OCR text retention, manual edits protected against later OCR overwrite, no credentials/secrets in Git.
+- [x] Author comprehensive client handover documentation (`docs/CLIENT_HANDOVER.md`).
+- [x] Run complete automated test suite: **207 passed, 0 failed (100% green)** in 70.32s; zero regressions across Product Details and Store Details.
+- [x] Verify frontend production build: `npm run build` cleanly passed in 1.53s with 0 TypeScript errors.
+- **Gate:** 100% tests passing; zero regressions in Product extraction; Store extraction fully operational; client handover guide delivered.

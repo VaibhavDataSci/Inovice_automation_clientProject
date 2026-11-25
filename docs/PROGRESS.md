@@ -4,13 +4,13 @@ The coding agent must update this file at the end of every work session. Do not 
 
 ## Current status
 - **Active Module**: Store Details Extraction Module (Track 2)
-- **Current Phase**: Phase 5 — Store Excel Export (**COMPLETED**)
+- **Current Phase**: Phase 6 — End-to-End Testing, Regression Verification & Client Handover (**COMPLETED**)
 - **Baseline Status**:
   - **Track 1 (Product Details Extraction)**: Fully operational. 103 backend automated tests passing (100% green). Frontend production build passes. 29-column `Item Import` Excel export active.
-  - **Track 2 (Store Details Extraction)**: Phase 5 completed. Full store export pipeline implemented using `cust.xlsx`, 18-column mapping, export eligibility gating, operator invoice selection, batch history, and frontend export dashboard.
-  - **Full test suite**: **189 tests passing (100% green)** in 71.31s.
-  - **Frontend build**: Production build passes cleanly with 0 TypeScript errors (`tsc -b && vite build` in 1.41s).
-  - **Ready for**: Phase 6 (End-to-End Testing & Regression Verification).
+  - **Track 2 (Store Details Extraction)**: Fully operational. Store OCR extraction, deduplication, review/approval workflow, and 18-column `cust.xlsx` export active and verified.
+  - **Full test suite**: **207 tests passing (100% green)** in 70.32s across 10 test modules.
+  - **Frontend build**: Production build passes cleanly with 0 TypeScript errors (`tsc -b && vite build` in 1.53s).
+  - **Status**: **All Phases (0 to 6) Completed**. Application is fully tested and ready for production deployment & client handover.
 - **Last updated**: 2026-11-25
 
 ---
@@ -56,18 +56,49 @@ The coding agent must update this file at the end of every work session. Do not 
 - [x] Phase 5 — Exact 29-column Excel export engine
 - [x] Phase 6 — End-to-end hardening/deployment
 
-### Track 2: Store Details Extraction (In Progress)
+### Track 2: Store Details Extraction (Completed)
 - [x] Phase 0 — Repository audit & architecture understanding
 - [x] Phase 1 — Requirements and documentation finalisation
 - [x] Phase 2 — Store extraction OCR prototype
 - [x] Phase 3 — Integration into the existing application
 - [x] Phase 4 — Store review and validation workflow
 - [x] Phase 5 — Store Excel export
-- [ ] Phase 6 — End-to-end testing and regression verification
+- [x] Phase 6 — End-to-end testing and regression verification
 
 ---
 
 ## Session log
+
+### Phase 6: End-to-End Testing, Regression Verification & Client Handover (2026-11-25)
+
+#### Features & Improvements Delivered
+- **Critical Excel Number Formatting & Leading-Zero Guarantee**:
+  - Implemented explicit text number format `@` for text/identifier/phone/PIN columns in `StoreExcelExporter`.
+  - Validated that values with leading zeros (PIN `012345`, Phone `0442345678`, Mobile `9876543210` 10 digits, Document No `002`) remain string cells (`type='s'`) with text format `@` without truncation or auto-cast to integer.
+  - Confirmed optional/blank cells remain empty without string `"None"`.
+  - Confirmed numeric fields (`Opening Balance`, `Credit Limit`) remain numeric floats.
+- **Dual-Track End-to-End Lifecycle Verification (`tests/test_phase6_verification.py`)**:
+  - Upload invoice PDF -> shared ingestion & OCR -> dual independent review & manual enrichment -> dual approval gating -> independent 29-col (`Product_Master_Data.xlsx`) and 18-col (`cust.xlsx`) Excel exports -> download & openpyxl structure inspection.
+  - Verified complete separation of concerns: Product export has zero store metadata columns; Store export has zero product line items.
+- **Multi-Invoice & Supplier Deduplication Verification**:
+  - Verified multiple invoices from same supplier link to 1 Store record without duplication.
+  - Verified distinct suppliers in the same batch resolve to separate Store records.
+  - Verified slight supplier name variations with matching GSTIN deduplicate into a single store.
+  - Verified PAN-matching fallback when GSTIN is missing.
+  - Verified conflicting GSTINs flag `conflicting_gstin` for operator review.
+  - Verified manual duplicate resolution actions (`keep_separate` and `merge_into`).
+- **Failure, Error Isolation & Recovery Scenarios**:
+  - Verified graceful rejection of non-PDF, 0-byte, and corrupted uploads.
+  - Verified store extraction failure does not crash or corrupt product extraction (error isolation).
+  - Verified export gating blocks unapproved or incomplete stores with HTTP 422.
+  - Verified missing export batch downloads return HTTP 404.
+- **Client Handover Documentation (`docs/CLIENT_HANDOVER.md`)**:
+  - Authored comprehensive client operational guide detailing application startup, invoice upload, dual-track review, approval rules, export generation, error resolution table, and known limitations.
+- **Testing & Verification Summary**:
+  - 18 new comprehensive Phase 6 verification tests in `tests/test_phase6_verification.py`.
+  - Full test suite: **207 passed, 0 failed (100% green)** in 70.32s across 10 test modules.
+  - Zero regressions on Track 1 (103/103 product tests passing).
+  - Frontend production build: `npm run build` completed in 1.53s with **0 TypeScript errors**.
 
 ### Phase 5: Store Excel Export Using cust.xlsx (2026-11-25)
 

@@ -342,8 +342,14 @@ class StoreExcelExporter:
             ws.delete_rows(2, ws.max_row - 1)
 
         # Write approved store rows starting at row 2
+        text_column_indices = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17}
         for _, _, col_values in eligible_entries:
             ws.append(col_values)
+            current_row = ws.max_row
+            for col_idx in text_column_indices:
+                cell = ws.cell(row=current_row, column=col_idx)
+                if cell.value is not None:
+                    cell.number_format = "@"
 
         # Save workbook to in-memory bytes
         buffer = io.BytesIO()

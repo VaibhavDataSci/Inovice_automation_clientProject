@@ -252,3 +252,17 @@ Record business/technical decisions with date, rationale, alternatives, and appr
   - Date: 2026-11-25
   - Decision: Persist export batches in `store_export_batches` and item associations in `store_export_items` with full metadata (`store_ids`, `invoice_references`, `exported_by`, `filename`, `file_path`). Save files under `data/storage/store_exports/` with filename pattern `Export_ClientImport_<timestamp>_<id[:8]>.xlsx` via the abstracted `StorageService`.
   - Status: Implemented & Verified (`tests/test_store_export.py::TestStoreExportTraceability`).
+
+---
+
+### Approved Store Details Module Decisions (Phase 6 End-to-End Verification & Handover)
+
+- **Explicit Text Cell Formatting (`@`) for Leading-Zero Preservation:**
+  - Date: 2026-11-25
+  - Decision: Set `cell.number_format = "@"` on all text, phone, PIN, and identifier columns in `cust.xlsx` (`Client Import`) rows upon write. This guarantees that PINs starting with zero (e.g. `012345`), landlines with STD codes (e.g. `0442345678`), 10-digit mobile numbers (`9876543210`), and invoice document numbers with leading zeros (e.g. `002`) are stored as string cells and explicitly formatted as text, preventing automatic integer truncation by spreadsheet tools or downstream accounting ERP import modules.
+  - Status: Implemented & Verified (`tests/test_phase6_verification.py::TestExcelNumberFormattingAndLeadingZeroPreservation`).
+
+- **Shared Pipeline, Strict Dual-Track Decoupling:**
+  - Date: 2026-11-25
+  - Decision: Verify that invoice ingestion, PDF storage, and OCR execution are shared as a single pipeline, while Product Details and Store Details maintain completely isolated database entities, review workspaces, approval gates, and Excel templates (`Product_Master_Data.xlsx` vs `cust.xlsx`). Failures in one workflow never compromise the other.
+  - Status: Implemented & Verified (`tests/test_phase6_verification.py::TestDualTrackEndToEnd`).

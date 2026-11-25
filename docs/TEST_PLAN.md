@@ -104,30 +104,34 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
 - [x] **Product Export Regression Guard** (`tests/test_store_export.py::TestProductExportRegressionGuard`):
   - Product Master Data template (`reference/Product_Master_Data.xlsx`) remains unaltered with exactly 29 columns and sheet `Item Import`.
 
-### E. Cross-Track Regression Test (Phase 5 — COMPLETED)
+### E. Cross-Track Regression Test (Phase 6 — COMPLETED)
 - [x] **Phase 2 prototype baseline**: `.venv/bin/pytest -q` → **113 passed, 0 failed**.
 - [x] **Phase 3 integration**: `.venv/bin/pytest -q` → **157 passed, 0 failed**.
 - [x] **Phase 4 UI review & validation**: `.venv/bin/pytest -q` → **163 passed, 0 failed** in 67.71s.
-- [x] **Phase 5 Store Excel export**: `.venv/bin/pytest -q` → **189 passed, 0 failed** in 71.31s (0 regressions on Track 1).
+- [x] **Phase 5 Store Excel export**: `.venv/bin/pytest -q` → **189 passed, 0 failed** in 71.31s.
+- [x] **Phase 6 End-to-End & Regression**: `.venv/bin/pytest -q` → **207 passed, 0 failed** in 70.32s (100% green; zero regressions).
 
 ---
 
 ## Data Integrity Baseline
 - [x] Original PDF persists after restart (`tests/test_storage.py::test_persistence_across_restart`).
 - [x] PDF remains linked to correct invoice (`tests/test_invoices.py::test_download_and_view_invoice_pdf`).
-- [x] Raw OCR output retained in database (`tests/test_extraction.py`).
+- [x] Raw OCR output retained in database (`tests/test_extraction.py`, `tests/test_phase6_verification.py`).
 - [x] Re-extracting invoice purges previous product rows to guarantee 0 duplicate product records (`tests/test_extraction.py`).
 - [x] Corrections and approvals persist (`tests/test_review.py::TestPersistenceAfterRestart::test_corrections_persist`).
 - [x] Invoice metadata is not added to product export (`tests/test_export.py::TestTemplatePreservation::test_exact_29_columns_in_template`).
 - [x] Export contains approved rows only (`tests/test_export.py::TestExportEligibilityAndBlocking`).
 - [x] Store export contains approved stores only and preserves 18-column `cust.xlsx` (`tests/test_store_export.py`).
+- [x] Leading zeros in PIN, Phone No, Mobile No, and Document No are preserved as Text format `@` (`tests/test_phase6_verification.py::TestExcelNumberFormattingAndLeadingZeroPreservation`).
+- [x] Complete dual-track end-to-end lifecycle verified without requiring duplicate invoice uploads (`tests/test_phase6_verification.py::TestDualTrackEndToEnd`).
 
 ---
 
 ## Current Test Execution Log
-- `./.venv/bin/pytest -q` — **189 passed, 15 warnings** in 71.31s (Phase 5 — 2026-11-25).
+- `./.venv/bin/pytest -q` — **207 passed, 18 warnings** in 70.32s (Phase 6 — 2026-11-25).
+  - 18 Phase 6 End-to-End & Regression tests in `tests/test_phase6_verification.py`: 18/18 passed.
   - 26 Store Excel export tests in `tests/test_store_export.py`: 26/26 passed.
   - 50 Store database, repository, API, and validation tests in `tests/test_stores.py`: 50/50 passed.
   - 10 Store extraction prototype tests in `tests/test_store_extraction.py`: 10/10 passed.
   - 103 existing Product Details tests: 103/103 passed (zero regressions).
-- `cd frontend && npm run build` — **passed with 0 errors** in 1.41s (`tsc -b && vite build`).
+- `cd frontend && npm run build` — **passed with 0 errors** in 1.53s (`tsc -b && vite build`).
