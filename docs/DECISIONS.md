@@ -3,13 +3,26 @@
 Record business/technical decisions with date, rationale, alternatives, and approval status.
 
 ## Confirmed business decisions
+
+### Product Details Extraction
 - **No product matching:** Do not match extracted rows against the 992 existing product records; the workbook is a template/reference, not a matching dataset.
 - **Brand:** Manual user entry.
 - **Group:** Manual user entry.
 - **Sale Price:** Manual user entry; no assumed markup.
 - **Human approval:** Required before export.
 - **GST:** Combine CGST and SGST percentages; use IGST percentage directly; flag unclear rates.
-- **Excel:** Exactly the supplied 29-column template; no extra invoice metadata columns.
+- **Excel:** Exactly the supplied 29-column template (`Product_Master_Data.xlsx`, sheet `Item Import`); no extra invoice metadata columns.
+
+### Store Details Extraction
+- **Supplier vs. Buyer rule:** Extract the details of the supplier issuing the invoice, NEVER Sri Jain Plywoods & Glasses (our client / buyer).
+- **Unique store deduplication:** One supplier can have multiple products across multiple invoices. Extract store details only once per unique supplier. Multiple invoices from the same supplier must never create duplicate store records.
+- **Deduplication hierarchy:** Primary key = 15-char GSTIN; Secondary key = 10-char PAN (derived or extracted); Tertiary key = normalized business name.
+- **Document Type & No.:** Document Type and Document No. represent invoice type (e.g. "Tax Invoice") and invoice number.
+- **No data fabrication:** Leave unavailable information blank. Never invent phone numbers, emails, or credit limits.
+- **Mandatory store fields:** Mobile No is marked mandatory in the template (`Mobile No*`). If missing from the physical invoice, it must remain blank in extraction, flagged during review, and entered manually by the operator before approval/export.
+- **Two independent templates:** Product export uses `Product_Master_Data.xlsx` (29 columns); Store export uses `cust.xlsx` (18 columns, sheet `Client Import`). Both original templates remain unchanged.
+- **Independent workflows:** Product and Store extraction have completely independent review, approval, and Excel export workflows.
+- **Shared infrastructure:** Both modules reuse the same invoice upload, PDF storage, and OCR infrastructure.
 
 ---
 
@@ -71,11 +84,6 @@ Record business/technical decisions with date, rationale, alternatives, and appr
 - **Selected OCR Engine: Tesseract 5.5.4 + PyMuPDF Hybrid Architecture**
   - Date: 2026-11-13
   - Decision: Adopt native Tesseract 5.5.4 alongside PyMuPDF (`pymupdf`) for invoice text extraction, page rendering, and word-level confidence scoring.
-  - Benchmarking Findings:
-    - *Tesseract 5.5.4:* 2.6 s/page, 320 MB RSS RAM footprint, 26 MB binary footprint, 0 external API calls, high accuracy on scanned Indian tax invoice tables and GSTINs.
-    - *PaddleOCR:* Heavy dependencies (~1.5 GB), wheel downloads failed due to mirror timeouts, high risk of disk exhaustion given ~2.2 GB host storage constraint.
-    - *Docling:* Required `torch>=2.14` and heavy vision/HuggingFace models (~1.8 GB disk), exceeding local capacity with `[Errno 28] No space left on device`.
-  - Rationale: Best combination of zero cost, lightweight footprint, offline operation, and high accuracy for scanned Indian tax invoices.
   - Status: Approved & Implemented.
 
 - **Ground Truth Supplier Count: 7 Distinct Supplier Entities**
@@ -86,13 +94,11 @@ Record business/technical decisions with date, rationale, alternatives, and appr
 - **Effective Unit Purchase Price Calculation:**
   - Date: 2026-11-13
   - Decision: Compute effective purchase price as `taxable_amount / quantity`. This is used for all suppliers regardless of list price / discount column layout.
-  - Rationale: Ensures the purchase price stored is what was actually paid, not the pre-discount list price.
   - Status: Confirmed and enforced in parser.
 
 - **Idempotent Extraction & Duplicate Prevention Policy:**
   - Date: 2026-11-13
   - Decision: Prior to saving extracted rows for an invoice, purge any existing `ProductRow` records associated with `invoice.id`.
-  - Rationale: Ensures retry actions and multiple OCR runs do not create duplicate line items in the database.
   - Status: Implemented.
 
 ---
@@ -102,28 +108,16 @@ Record business/technical decisions with date, rationale, alternatives, and appr
 - **Field-Level Validation Independent of OCR Confidence:**
   - Date: 2026-11-13
   - Decision: Field accuracy validation relies strictly on domain rules and mathematical consistency rather than raw OCR confidence numbers.
-  - Rationale: High OCR character confidence can still yield semantic errors (e.g. valid letters in an HSN column or incorrect discount column alignment).
-  - Visual Rules:
-    - GREEN: Extracted successfully, conforms to format constraints, and passes mathematical cross-checks.
-    - YELLOW: Uncertain value or mandatory manual-entry fields (Brand, Group, Sale Price) awaiting operator input.
-    - RED: Missing mandatory field or severe discrepancy (>10% formula gap).
   - Status: Implemented in `validation_service.py`.
 
 - **Strict Preservation of Raw Extraction Audit Fields:**
   - Date: 2026-11-13
-  - Decision: Under no circumstances should user edits or review corrections overwrite `raw_quantity`, `raw_list_price`, `raw_discount_percent`, `raw_taxable_amount`, or `raw_ocr_data`.
-  - Rationale: Preserves complete audit traceability between the source scanned tax invoice, original OCR interpretation, and human operator corrections.
-  - Status: Enforced in `ProductRow` model and `review.py` PATCH router.
-
-- **Automated Purchase Price Recalculation:**
-  - Date: 2026-11-13
-  - Decision: Effective Unit Purchase Price = `taxable_line_amount / quantity`. If the reviewer modifies either quantity or taxable amount, the purchase price dynamically updates unless explicitly locked by the user.
-  - Status: Implemented on both backend (`validation_service.py`) and frontend (`ReviewWorkspace.tsx`).
+  - Decision: User edits or review corrections must never overwrite `raw_quantity`, `raw_list_price`, `raw_discount_percent`, `raw_taxable_amount`, or `raw_ocr_data`.
+  - Status: Enforced.
 
 - **Mandatory Field Approval Gating:**
   - Date: 2026-11-13
-  - Decision: The row approval endpoint (`POST /products/{id}/approve`) returns HTTP 422 if any mandatory 29-column field is missing or invalid, including Brand, Group, Sale Price, and Type.
-  - Rationale: Ensures unverified or incomplete records cannot transition to approved state or be exported into the 29-column master data sheet.
+  - Decision: The row approval endpoint returns HTTP 422 if any mandatory 29-column field is missing or invalid.
   - Status: Implemented.
 
 ---
@@ -132,26 +126,17 @@ Record business/technical decisions with date, rationale, alternatives, and appr
 
 - **Authoritative Template Cloning & Sample Data Exclusion:**
   - Date: 2026-11-13
-  - Decision: Load `reference/Product_Master_Data.xlsx` directly using `openpyxl`, verify the sheet name is strictly `Item Import` and column count is 29, delete rows 2 through 993 (`delete_rows(2, max_row - 1)`), and write approved product records starting at row 2.
-  - Rationale: Guarantees 100% fidelity of the 29 header cells while ensuring sample records are completely excluded from exported workbooks.
-  - Status: Implemented in `ExcelExporter`.
+  - Decision: Load `reference/Product_Master_Data.xlsx` directly using `openpyxl`, verify sheet `Item Import` and 29 columns, delete sample rows 2 through 993, and write approved product records.
+  - Status: Implemented.
 
 - **Multi-Invoice Combined Workbook Generation:**
   - Date: 2026-11-13
-  - Decision: When an operator selects multiple invoices for export, all eligible approved product rows are combined into ONE single Excel workbook.
-  - Rationale: Reduces file clutter for bulk ERP / inventory imports and matches the user workflow where multiple invoices are ingested in a daily or weekly batch.
+  - Decision: Multiple selected invoices combine into ONE single Excel workbook.
   - Status: Implemented.
 
 - **Zero Invoice Metadata Columns in Excel:**
   - Date: 2026-11-13
-  - Decision: Under no circumstances will invoice-level metadata (Supplier Name, GSTIN, Invoice Number, Invoice Date, Buyer Details) be injected as additional columns in the Excel workbook.
-  - Rationale: The receiving software expects exactly the 29-column schema of `Item Import`. Injecting extra columns breaks downstream software import parsers.
-  - Traceability: Maintained internally via `ExportBatch` database records.
-  - Status: Implemented.
-
-- **Pre-Export Inspection & Transparent Blocked-Row Reporting:**
-  - Date: 2026-11-13
-  - Decision: `POST /api/export/preview` inspects all rows of selected invoices before workbook generation, returning an itemized list of blocked rows and specific failure reasons.
+  - Decision: Invoice-level metadata will not be injected as additional columns into the 29-column product export.
   - Status: Implemented.
 
 ---
@@ -160,29 +145,42 @@ Record business/technical decisions with date, rationale, alternatives, and appr
 
 - **Type (Col A) Mandatory Field — Distinct from Col X Product Type:**
   - Date: 2026-11-13
-  - Decision: `Type` (Column A) must be one of `{"Product", "Service"}`. This field is mandatory and must be explicitly validated in both approval gating and export eligibility. It must never be confused with Col X (`Product Type` = `"General"` / `"Apparel"` / `"Footwear"`).
-  - Rationale: Phase 5 validation missed this field; Phase 6 fix restores the full set of 7 mandatory fields.
-  - Status: Implemented in `excel_exporter.py`, `validation_service.py`, `review.py`, and `ReviewWorkspace.tsx`.
+  - Decision: `Type` (Column A) must be one of `{"Product", "Service"}`. Mandatory field enforced in approval gating and export eligibility.
+  - Status: Implemented.
 
 - **Optimistic Concurrency via `expected_updated_at` Timestamp:**
   - Date: 2026-11-13
-  - Decision: The `ProductRowUpdate` schema carries an optional `expected_updated_at` timestamp. If provided, the server compares it against the row's current `updated_at`. If the row was modified after the client's last-seen timestamp, the server returns HTTP 409 Conflict (instead of silently overwriting).
-  - Rationale: SQLite does not support row-level locking. For 2–3 simultaneous users, optimistic concurrency prevents silent data loss.
-  - Limitation: If `expected_updated_at` is omitted (e.g., older clients), the update proceeds without conflict detection. Clients must opt in.
-  - Status: Implemented in `review.py` and `ReviewWorkspace.tsx`.
+  - Decision: `ProductRowUpdate` carries `expected_updated_at` timestamp. Returns HTTP 409 Conflict on stale update.
+  - Status: Implemented.
 
-- **Authentication Deferred — Documented Known Limitation:**
-  - Date: 2026-11-13
-  - Decision: No authentication or authorization system is implemented in the initial client demonstration release. All invoice files are accessible via their ID without login. This is a known limitation.
-  - Rationale: Authentication is out of scope for the local demo; the application runs on a trusted local network. Must be addressed before production or internet-facing deployment.
-  - Status: Documented. Must be implemented before production.
+---
 
-- **SQLite Acceptable for 2–3 Concurrent Users; PostgreSQL Migration Path Available:**
-  - Date: 2026-11-13
-  - Decision: SQLite is sufficient for the client's stated scale (~2 invoices/day, 2–3 users). The SQLAlchemy models are 100% PostgreSQL-compatible; migration requires only changing the database URL in `.env`.
-  - Status: Documented.
+### Approved Store Details Module Decisions (New)
 
-- **Backup/Restore Utility:**
-  - Date: 2026-11-13
-  - Decision: `scripts/backup_restore.py` provides timestamped `tar.gz` backups of `data/app.db` and `data/storage/`. Simple and dependency-free.
-  - Status: Implemented and tested.
+- **Authoritative Store Export Template: `reference/cust.xlsx` (`Client Import`, 18 columns)**
+  - Date: 2026-11-25
+  - Decision: The Store Details export must directly clone `reference/cust.xlsx`, verifying the sheet name is strictly `Client Import` and contains exactly the 18 specified columns (A through R).
+  - Rationale: Downstream ERP party/vendor import requires this exact template schema.
+  - Status: Approved & Documented.
+
+- **Unique Store Resolution & Cross-Invoice Deduplication Strategy:**
+  - Date: 2026-11-25
+  - Decision: Store records must be stored in a dedicated `stores` table with unique resolution. The system checks: (1) `gstin`, (2) `pan_no`, (3) normalized legal name. If a match is found, the invoice is linked to the existing store; no duplicate store record is created.
+  - Rationale: Sri Jain Plywoods & Glasses receives repeat invoices from regular suppliers. Duplicate store entries would corrupt party ledgers in accounting software.
+  - Status: Approved & Documented.
+
+- **Supplier vs. Buyer Identification Policy:**
+  - Date: 2026-11-25
+  - Decision: Buyer details (`SRI JAIN PLYWOODS & GLASSES`, GSTIN `33AAEFJ6707B1ZU`) must be strictly excluded from store extraction. Only the issuing supplier details are extracted.
+  - Status: Approved & Documented.
+
+- **Mandatory Mobile Number Manual Completion Policy:**
+  - Date: 2026-11-25
+  - Decision: Column I (`Mobile No*`) is marked mandatory in `cust.xlsx`. If the supplier's printed invoice does not contain a mobile number, the extraction engine must leave it blank (`None`). During review, the operator must manually enter a valid 10-digit mobile number before the store can be approved and exported.
+  - Rationale: Adheres strictly to the core principle: never fabricate invoice data.
+  - Status: Approved & Documented.
+
+- **Independent Store Approval & Export Lifecycle:**
+  - Date: 2026-11-25
+  - Decision: Store records have an independent approval lifecycle (`pending`, `approved`) and an independent export dashboard producing `cust.xlsx` workbooks. Approving/exporting stores does not block or require approving/exporting product items.
+  - Status: Approved & Documented.

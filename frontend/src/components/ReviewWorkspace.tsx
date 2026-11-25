@@ -443,11 +443,10 @@ export default function ReviewWorkspace({
 
             <button
               onClick={handleMarkInvoiceReviewed}
-              className={`inline-flex items-center px-3.5 py-1.5 text-xs font-semibold rounded-lg shadow-xs transition ${
-                summary?.all_approved
+              className={`inline-flex items-center px-3.5 py-1.5 text-xs font-semibold rounded-lg shadow-xs transition ${summary?.all_approved
                   ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                   : 'bg-indigo-600 hover:bg-indigo-700 text-white'
-              }`}
+                }`}
             >
               <Check className="w-3.5 h-3.5 mr-1.5" />
               {summary?.all_approved ? 'Mark Verified' : 'Mark Reviewed'}
@@ -467,11 +466,10 @@ export default function ReviewWorkspace({
       {/* Banner Message */}
       {bannerMessage && (
         <div
-          className={`px-6 py-2 text-xs flex items-center justify-between border-b ${
-            bannerMessage.type === 'success'
+          className={`px-6 py-2 text-xs flex items-center justify-between border-b ${bannerMessage.type === 'success'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
               : 'bg-rose-50 border-rose-200 text-rose-800'
-          }`}
+            }`}
         >
           <span>{bannerMessage.text}</span>
           <button
@@ -621,9 +619,8 @@ export default function ReviewWorkspace({
                     return (
                       <tr
                         key={row.id}
-                        className={`hover:bg-slate-50/80 transition ${
-                          isApproved ? 'bg-emerald-50/20' : ''
-                        }`}
+                        className={`hover:bg-slate-50/80 transition ${isApproved ? 'bg-emerald-50/20' : ''
+                          }`}
                       >
                         {/* Line number + Page Jump button */}
                         <td className="py-2 px-2 text-center text-slate-500 font-mono">

@@ -1,13 +1,18 @@
-# Excel Mapping Contract
+# Excel Mapping Contracts — Product & Store Workbooks
 
-## Authoritative template
-`Product_Master_Data.xlsx` is the source of truth. Verified during Phase 0 audit:
-- Sheet name: `Item Import` (must be named `Item Import`, not `Sheet1`).
-- Total columns: Exactly 29 columns (A to AC).
-- Header row: Row 1 contains 29 cells with specific multi-line headers, parenthesized constraints, and trailing whitespace/newlines.
-- Sample dataset: 992 rows (A2:AC993), used strictly for schema verification and not for matching.
+This document defines the field-level transformation contracts for the two independent export workbooks. Both workbooks are generated using direct openpyxl template cloning to ensure 100% fidelity with original formatting, column widths, fonts, and cell styling.
 
-## Verified 29-Column Header Reference & Complete Mapping Table (from Product_Master_Data.xlsx)
+---
+
+## 1. Product Master Data Mapping (`Product_Master_Data.xlsx`)
+
+- **Authoritative Template**: `reference/Product_Master_Data.xlsx`
+- **Worksheet Name**: `Item Import` (strictly `Item Import`, never `Sheet1`)
+- **Total Columns**: Exactly 29 columns (A to AC)
+- **Header Row**: Row 1 contains exact multi-line headers, parenthesized constraints, and trailing whitespace/newlines
+- **Sample Dataset**: 992 sample rows (A2:AC993) are deleted during export; only approved invoice rows are written
+
+### 29-Column Product Mapping Table
 
 | Pos | Excel Col | Exact Header in Template | Source Field (`ProductRow`) | Transformation & Data Type Rule | Manual Entry? | Mandatory? |
 | :---: | :---: | :--- | :--- | :--- | :---: | :---: |
@@ -41,20 +46,47 @@
 | 28 | **Col AB** | `Sale Price 3\n(Max. 10 Chars)\n(Numeric)` | `row.sale_price_3` | Float numeric cell; `None` (blank cell) if empty | No | Optional |
 | 29 | **Col AC** | `Serial No / Barcode\n(Max. 20 Chars)\n` | `row.barcode` | String max 20 chars; `None` (blank cell) if empty | No | Optional |
 
-## Comparison Note
-The exact workbook header strings include newline characters (`\n`) and exact character limit notes (e.g., `\n(Max. 50 Chars)`). The generator must clone the exact template workbook headers and sheet name (`Item Import`) rather than generating headers from memory.
+---
 
-## Known field rules
-- Product Name: invoice product description.
-- Unit: invoice unit.
-- Purchase Price: effective per-unit purchase price before GST, per `EXTRACTION_RULES.md`.
-- HSN/SAC: extract when present.
-- GST Rate (%): normalized combined percentage per line.
-- Cess Rate: extract when explicitly available.
-- Brand, Group, Sale Price: manual entry.
+## 2. Store Master Data Mapping (`cust.xlsx`)
 
-## Unknown fields
-Do not invent Item Code, stock values, Min. Sale Price, M.R.P., Sale Discount, Reorder Level, descriptions, Y/N flags, Product Type, alternate sale prices, serial number, or barcode. Determine optional/mandatory status from the actual workbook/application contract. Leave optional unsupported values blank; flag mandatory unsupported values for manual entry. Do not assume defaults for Type, flags, or Product Type without an explicit client decision.
+- **Authoritative Template**: `reference/cust.xlsx`
+- **Worksheet Name**: `Client Import` (strictly `Client Import`)
+- **Total Columns**: Exactly 18 columns (A to R)
+- **Header Row**: Row 1 contains 18 cells with exact multi-line headers, parenthesized constraints, and formatting
+- **Deduplication Rule**: One row per unique approved supplier entity (never one per product or invoice)
 
-## Export validation
-Before download, verify exactly 29 columns, exact headers/order, one row per approved product line, numeric cell types, accepted Y/N values, mandatory fields completed, no invoice metadata columns, multiple invoices combined, and unapproved rows excluded. Confirm the workbook opens successfully.
+### 18-Column Store Mapping Table
+
+| Pos | Excel Col | Exact Header in Template | Target Field (`Store`) | Transformation & Data Type Rule | Extraction / Review Rule | Mandatory? |
+| :---: | :---: | :--- | :--- | :--- | :--- | :---: |
+| 1 | **Col A** | `Full Name* \n(Max. 50 Chars)` | `store.full_name` | String truncated to max 50 chars | Extracted legal/trade name of supplier | **Yes** |
+| 2 | **Col B** | `Address*\n(Max. 200 Chars)` | `store.address` | String truncated to max 200 chars | Extracted supplier physical address | **Yes** |
+| 3 | **Col C** | `City\n(Max. 50 Chars)` | `store.city` | String max 50 chars; `None` if absent | Extracted city name or parsed from address | Optional |
+| 4 | **Col D** | `State*\n(Max. 50 Chars)` | `store.state` | String max 50 chars | Mapped from GSTIN state code (e.g. `33` $\rightarrow$ `Tamil Nadu`) or address | **Yes** |
+| 5 | **Col E** | `Country*\n(Max. 50 Chars)` | `store.country` | String max 50 chars | Default `"India"` for domestic GSTIN suppliers | **Yes** |
+| 6 | **Col F** | `PIN\n(Max. 6 Chars)\n(Numeric)` | `store.pin` | String max 6 numeric digits; `None` if absent | Extracted 6-digit postal PIN from address | Optional |
+| 7 | **Col G** | `Email ID\n(Max. 50 Chars)` | `store.email_id` | String max 50 chars; `None` if absent | Extracted email address regex; blank if missing | Optional |
+| 8 | **Col H** | `Phone No\n(Max. 12 Chars)\n(Numeric)` | `store.phone_no` | String max 12 numeric digits; `None` if absent | Extracted landline/telephone number; blank if missing | Optional |
+| 9 | **Col I** | `Mobile No*\n(Max. 10 Chars)\n(Numeric)` | `store.mobile_no` | String max 10 numeric digits | Extracted mobile number. If missing from invoice, **operator enters during review** | **Yes** |
+| 10 | **Col J** | `PAN No.\n(Max. 10 Chars)\n` | `store.pan_no` | String max 10 alphanumeric chars | Derived directly from `GSTIN[2:12]` or extracted; `None` if absent | Optional |
+| 11 | **Col K** | `GSTIN\n(Max. 15 Chars)\n` | `store.gstin` | String max 15 alphanumeric chars | Extracted 15-char supplier GSTIN regex | Optional |
+| 12 | **Col L** | `Document Type\n(Max. 50 Chars)` | `store.document_type` | String max 50 chars (e.g. `"Tax Invoice"`) | Represents invoice document type | Optional |
+| 13 | **Col M** | `Document No.\n(Max. 20 Chars)` | `store.document_no` | String max 20 chars | Represents invoice number | Optional |
+| 14 | **Col N** | `Date of Birth\n(dd/mm/yyyy)` | `store.dob` | Date formatted string or `None` | Leave blank for commercial supplier entities | Optional |
+| 15 | **Col O** | `Anniversary Date\n(dd/mm/yyyy)` | `store.anniversary_date` | Date formatted string or `None` | Leave blank for commercial supplier entities | Optional |
+| 16 | **Col P** | `Opening Balance\n(Max. 10 Chars)\n(Numeric)` | `store.opening_balance` | Float / Numeric cell; `None` if absent | Leave blank unless manually entered | Optional |
+| 17 | **Col Q** | `Credit Allowed\n(Y/N)\n` | `store.credit_allowed` | String `"Y"` or `"N"`; `None` if absent | Leave blank unless manually entered | Optional |
+| 18 | **Col R** | `Credit Limit\n(Max. 10 Chars)\n(Numeric)` | `store.credit_limit` | Float / Numeric cell; `None` if absent | Leave blank unless manually entered | Optional |
+
+---
+
+## Template Verification & Integrity Rules
+1. **Never alter reference template workbooks**: `Product_Master_Data.xlsx` and `cust.xlsx` in `reference/` are read-only gold masters.
+2. **Cloning architecture**:
+   - Product exporter clones `Product_Master_Data.xlsx`, verifies sheet `Item Import` and 29 columns, clears sample rows, and appends approved product rows.
+   - Store exporter clones `cust.xlsx`, verifies sheet `Client Import` and 18 columns, and appends approved unique store rows.
+3. **No Cross-Contamination**:
+   - Product workbook never contains store metadata columns.
+   - Store workbook never contains product line items.
+   - Each workbook strictly follows its respective 29-column or 18-column specification.

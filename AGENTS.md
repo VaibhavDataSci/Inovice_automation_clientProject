@@ -2,6 +2,11 @@
 
 Read this file at the start of every session. This repository is a real business application, not a demo.
 
+## Unified Application Architecture & Scope
+This application automates data extraction from supplier tax invoices received by **Sri Jain Plywoods & Glasses**. It contains two independent extraction and export workflows sharing the same underlying ingestion, PDF storage, and OCR infrastructure:
+1. **Product Details Extraction**: Extracts line-item product data from invoices, enriches via human review, and exports into the authoritative 29-column Excel template (`Product_Master_Data.xlsx`, sheet `Item Import`).
+2. **Store Details Extraction**: Extracts supplier/store master data from invoices, resolves unique suppliers, enriches via human review, and exports into the authoritative 18-column Excel template (`cust.xlsx`, sheet `Client Import`).
+
 ## Read these files before each task
 1. `docs/PROJECT.md`
 2. `docs/BUSINESS_REQUIREMENTS.md`
@@ -14,19 +19,25 @@ Read this file at the start of every session. This repository is a real business
 If a file or source attachment is unavailable, say so. Do not invent its contents.
 
 ## Working contract
-- Work one approved phase at a time.
-- Inspect existing code before changing it.
-- Do not rebuild working functionality without a clear reason and approval.
-- Do not change business rules, API contracts, database contracts, or Excel template structure silently.
-- Never fabricate invoice data, OCR results, GST rates, Brand, Group, Sale Price, stock values, or defaults.
-- Do not match against the 992 existing product records.
-- Brand, Group, and Sale Price are manual-entry fields.
-- Preserve original PDFs, raw OCR output, source invoice association, and user corrections.
-- Human approval is mandatory before export.
-- Export exactly the supplied 29-column template. Do not add invoice metadata columns.
-- Do not commit secrets, real API keys, tokens, passwords, uploaded customer invoices, or production data.
-- If a requirement is ambiguous or conflicting, stop and ask a focused question.
-- Prefer small, reviewable changes. Avoid unrelated refactors.
+- **Follow approved business requirements**: Implement only the agreed-upon phase and scope.
+- **Inspect existing code before modifying**: Understand data structures, services, routes, and UI components first.
+- **Preserve existing working functionality**: Do not break or regress existing Product Details extraction, review, validation, or 29-column export.
+- **Supplier vs. Buyer rule**: Always extract the details of the **supplier** issuing the invoice. **Sri Jain Plywoods & Glasses** (GSTIN `33AAEFJ6707B1ZU`) is our client / the buyer — never extract client details as the store/supplier.
+- **Unique store identification & duplicate prevention**: One supplier can have multiple products across multiple invoices. Extract store details once per unique supplier. Deduplicate suppliers across invoices using GSTIN (primary), PAN (secondary), and normalized business name. Multiple invoices from the same supplier must never create duplicate store records.
+- **Never fabricate invoice data**: Leave unavailable information blank. Never invent supplier phone numbers, mobile numbers, email addresses, dates of birth, PAN, GST rates, Brand, Group, Sale Price, stock values, or defaults.
+- **Manual-entry fields**: Brand, Group, and Sale Price in Product Details remain mandatory manual-entry fields. Missing mandatory store fields (such as Mobile No if not on the invoice) require operator completion during review.
+- **Do not match against existing product records**: Do not compare extracted product items against the 992 sample records in `Product_Master_Data.xlsx`.
+- **Preserve raw provenance**: Keep original PDFs, raw OCR text, source invoice linkages, and audit trails intact.
+- **Human approval is mandatory**: No product row or store record may be exported without explicit operator approval.
+- **Two independent authoritative Excel templates**:
+  1. Product Export: Exactly the 29-column template (`Product_Master_Data.xlsx`, sheet `Item Import`).
+  2. Store Export: Exactly the 18-column template (`cust.xlsx`, sheet `Client Import`).
+  - Do not add invoice metadata columns to the 29-column product export.
+  - Do not alter the column structures, sheet names, or header labels of the original templates.
+- **Independent workflows**: Product and Store extraction have completely independent review workspaces, approval states, and Excel export batches.
+- **Do not commit secrets, customer invoices, or production data**.
+- **Stop and ask a focused question** if any requirement is ambiguous or conflicting.
+- **Work one approved phase at a time**: Follow the phase-wise development plan and obtain user approval before starting the next phase.
 
 ## Required task cycle
 ### Before coding
@@ -45,7 +56,7 @@ If a file or source attachment is unavailable, say so. Do not invent its content
 
 ### After coding
 1. Run relevant tests, type checks, lint, and build commands available in the repo.
-2. Report exact commands and results.
+2. Report exact commands and results honestly.
 3. Update `docs/PROGRESS.md`.
 4. Update `docs/DECISIONS.md` when a decision changes.
 5. Update technical/business docs if behavior changed.
