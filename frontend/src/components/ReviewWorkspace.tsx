@@ -15,8 +15,10 @@ import {
   Check,
   FileText,
   Info,
+  Maximize2,
 } from 'lucide-react';
 import { Invoice, ProductRow, ProductRowUpdate, ReviewSummaryResponse } from '../types';
+import ExpandedProductEditor from './ExpandedProductEditor';
 
 interface ReviewWorkspaceProps {
   invoice: Invoice;
@@ -67,6 +69,33 @@ export default function ReviewWorkspace({
   const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
   const [bulkBrand, setBulkBrand] = useState('');
   const [bulkGroup, setBulkGroup] = useState('');
+
+  // Expanded Product Editor Modal State
+  const [isExpandedEditorOpen, setIsExpandedEditorOpen] = useState<boolean>(false);
+  const [expandedRowIndex, setExpandedRowIndex] = useState<number>(0);
+
+  const handleOpenExpandedEditor = (rowId?: string) => {
+    if (rowId) {
+      const idx = rows.findIndex((r) => r.id === rowId);
+      setExpandedRowIndex(idx >= 0 ? idx : 0);
+    } else {
+      setExpandedRowIndex(0);
+    }
+    setIsExpandedEditorOpen(true);
+  };
+
+  const handleDiscardRowEdits = (rowId: string) => {
+    setDirtyRows((prev) => {
+      const next = new Set(prev);
+      next.delete(rowId);
+      return next;
+    });
+    setEditStates((prev) => {
+      const next = { ...prev };
+      delete next[rowId];
+      return next;
+    });
+  };
 
   // Fetch product rows
   const fetchRows = useCallback(async () => {
@@ -182,8 +211,10 @@ export default function ReviewWorkspace({
       setBannerMessage({ type: 'success', text: `Row #${updatedRow.line_number} saved successfully.` });
       fetchSummary();
       onInvoiceUpdated();
+      return true;
     } catch (err: any) {
       setBannerMessage({ type: 'error', text: err.message || 'Error saving row' });
+      throw err;
     } finally {
       setSavingRowId(null);
     }
@@ -559,13 +590,24 @@ export default function ReviewWorkspace({
               </span>
             </div>
 
-            <button
-              onClick={() => setIsAddModalOpen(true)}
-              className="inline-flex items-center px-2.5 py-1 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-md shadow-2xs transition"
-            >
-              <Plus className="w-3.5 h-3.5 mr-1" />
-              Add Item
-            </button>
+            <div className="flex items-center space-x-2">
+              <button
+                onClick={() => handleOpenExpandedEditor()}
+                className="inline-flex items-center px-3 py-1.5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-md shadow-2xs transition"
+                title="Open expanded editing workspace with comfortable large inputs"
+              >
+                <Maximize2 className="w-3.5 h-3.5 mr-1.5" />
+                Expand Editor
+              </button>
+
+              <button
+                onClick={() => setIsAddModalOpen(true)}
+                className="inline-flex items-center px-2.5 py-1 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-md shadow-2xs transition"
+              >
+                <Plus className="w-3.5 h-3.5 mr-1" />
+                Add Item
+              </button>
+            </div>
           </div>
 
           {/* Table Container */}
@@ -796,6 +838,14 @@ export default function ReviewWorkspace({
                         {/* Actions */}
                         <td className="py-2 px-2 text-center whitespace-nowrap">
                           <div className="flex items-center justify-center space-x-1">
+                            <button
+                              onClick={() => handleOpenExpandedEditor(row.id)}
+                              className="p-1 rounded text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition"
+                              title="Edit in Expanded Editor"
+                            >
+                              <Maximize2 className="w-3.5 h-3.5" />
+                            </button>
+
                             {isDirty && (
                               <button
                                 onClick={() => handleSaveRow(row.id)}
@@ -1067,6 +1117,24 @@ export default function ReviewWorkspace({
             </form>
           </div>
         </div>
+      )}
+
+      {/* Expanded Product Details Editing Workspace Modal */}
+      {isExpandedEditorOpen && (
+        <ExpandedProductEditor
+          isOpen={isExpandedEditorOpen}
+          onClose={() => setIsExpandedEditorOpen(false)}
+          invoice={invoice}
+          rows={rows}
+          initialRowIndex={expandedRowIndex}
+          editStates={editStates}
+          dirtyRows={dirtyRows}
+          onFieldChange={handleFieldChange}
+          onSaveRow={handleSaveRow}
+          onApproveRow={handleApproveRow}
+          onReopenRow={handleReopenRow}
+          onDiscardRowEdits={handleDiscardRowEdits}
+        />
       )}
     </div>
   );

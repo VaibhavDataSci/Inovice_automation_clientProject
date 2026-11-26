@@ -4,14 +4,14 @@ The coding agent must update this file at the end of every work session. Do not 
 
 ## Current status
 - **Active Module**: Store Details Extraction Module (Track 2)
-- **Current Phase**: Change Request — Direct Store Excel Export & India Country Default (**COMPLETED**)
+- **Current Phase**: UI Enhancement — Expanded Product Details Editing Workspace (**COMPLETED**)
 - **Baseline Status**:
-  - **Track 1 (Product Details Extraction)**: Fully operational. 103 backend automated tests passing (100% green). Frontend production build passes. 29-column `Item Import` Excel export active.
+  - **Track 1 (Product Details Extraction)**: Fully operational. Dual editing modes: compact review table and large, expanded near-full-screen editing workspace (`ExpandedProductEditor.tsx`) with product navigation, unsaved changes safeguards, synchronized PDF viewer, and structured 4-section form layout. 103 backend automated tests passing (100% green). Frontend production build passes cleanly with 0 errors. 29-column `Item Import` Excel export active.
   - **Track 2 (Store Details Extraction)**: Fully operational. Country defaults to `India` with provenance tracking (`country_source = "defaulted"`). Mandatory-field blocking for store approval and export removed for Address, State, Country, Mobile No, and Full Name. Incomplete records can be approved and exported directly into `cust.xlsx` for manual completion inside Excel. Cells remain editable. Conflicting GSTINs continue to block export.
-  - **Full test suite**: **218 tests passing (100% green)** in 70.09s across 10 test modules.
-  - **Frontend build**: Production build passes cleanly with 0 TypeScript errors (`tsc -b && vite build` in 1.44s).
-  - **Status**: **All Phases (0 to 6) & Change Requests Completed**. Application is fully tested and ready for production deployment & client handover.
-- **Last updated**: 2026-11-25
+  - **Full test suite**: **218 tests passing (100% green)** across 10 test modules.
+  - **Frontend build**: Production build passes cleanly with 0 TypeScript errors (`tsc -b && vite build` in 1.37s).
+  - **Status**: **All Phases (0 to 6) & UI Enhancements Completed**. Application is fully tested and ready for production deployment & client handover.
+- **Last updated**: 2026-11-26
 
 ---
 
@@ -71,7 +71,38 @@ The coding agent must update this file at the end of every work session. Do not 
 
 ## Session log
 
-### Phase 6: End-to-End Testing, Regression Verification & Client Handover (2026-11-25)
+### UI Enhancement — Expanded Product Details Editing Workspace (2026-11-26)
+
+#### Features & Improvements Delivered
+- **"Expand Editor" Toolbar & Row Action**:
+  - Added a clearly visible "Expand Editor" button in the right-side product panel toolbar in `ReviewWorkspace.tsx`.
+  - Added individual row-level expand icon buttons in the compact review table, enabling instant jump to any specific product in the expanded editor.
+- **Large Expanded Workspace Component (`ExpandedProductEditor.tsx`)**:
+  - Built a near-full-screen modal workspace giving maximum horizontal and vertical space for comfortable review and editing.
+  - Organized product fields into 4 structured, spacious cards:
+    1. *Product Information*: Type (Product/Service selector), HSN/SAC code, and full-width multi-line Product Description textarea (rows=3) without truncation.
+    2. *Quantity & Packaging*: Invoiced Quantity (monospaced, right-aligned) and Unit of Measurement.
+    3. *Pricing & Taxation*: Taxable Line Amount, Purchase Price (with auto-recalculation formula badge Taxable ÷ Qty), GST Rate (with standard rate validation), and Sale Price (prominently styled for mandatory entry).
+    4. *Classification (Mandatory Manual Entry)*: Brand and Group fields highlighted in an accent container for ERP Item Import compliance.
+  - Generous input heights (`h-11`), readable typography, field-level validation indicators, and "Modified" dirty badges.
+- **Product Navigation & Unsaved Changes Protection**:
+  - Added "Previous Product" and "Next Product" navigation buttons.
+  - Prominent "Product X of Y" counter (e.g. `Product 12 of 59`).
+  - Quick jump dropdown selector listing all products with status indicators (`✓` Approved / `!` Incomplete).
+  - Unsaved changes confirmation dialog: warns before navigating to another product or closing, offering "Save & Continue", "Discard & Continue", or "Stay on Item".
+- **Integrated Invoice Reference**:
+  - Embedded invoice PDF viewer alongside the expanded form with page navigation and automatic page synchronization based on the active product's `page_number`.
+  - "Hide Invoice / Show Invoice" toggle button allowing operators to switch between a 60/40 split view and a 100% full-width form.
+  - "Pop Out PDF" button to open the full invoice PDF in a new browser tab.
+- **Save & Direct Approval Actions**:
+  - Dedicated "Save Changes" action with loading indicator and keyboard shortcut (`Ctrl+S` / `Cmd+S`).
+  - Integrated "Approve Product" / "Reopen Product" button directly in the modal footer.
+  - Discard Edits / Cancel action to revert local changes for the current item.
+- **Preserved Existing Workflows**:
+  - Compact table, bulk Brand/Group modal, status counters, Mark Reviewed, and 29-column Excel export remain 100% operational.
+- **Verification & Testing**:
+  - Frontend production build: `npm run build` passes cleanly with 0 errors in 1.37s.
+  - Full backend test suite: 218/218 tests passing (100% green).
 
 #### Features & Improvements Delivered
 - **Critical Excel Number Formatting & Leading-Zero Guarantee**:
