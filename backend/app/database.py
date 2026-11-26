@@ -63,9 +63,18 @@ def migrate_store_country_defaults(bind) -> None:
 
 
 def cleanup_store_invoice_links(bind) -> None:
-    """Remove orphan store_invoice_links whose parent invoice or store has been deleted."""
+    """Remove orphan store_invoice_links and clean up/archive stores with 0 active links."""
     with bind.begin() as connection:
-        tables = inspect(connection).get_table_names()
+        tables = set(inspect(connection).get_table_names())
+        if "stores" in tables:
+            columns = {
+                column["name"] for column in inspect(connection).get_columns("stores")
+            }
+            if "is_active" not in columns:
+                connection.execute(
+                    text("ALTER TABLE stores ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT 1")
+                )
+
         if "store_invoice_links" in tables:
             connection.execute(
                 text(
@@ -76,6 +85,42 @@ def cleanup_store_invoice_links(bind) -> None:
                     """
                 )
             )
+
+            if "stores" in tables:
+                if "store_export_items" in tables:
+                    # Archive active stores with 0 remaining links that have export history
+                    connection.execute(
+                        text(
+                            """
+                            UPDATE stores
+                            SET is_active = 0, review_status = 'pending', default_document_no = NULL
+                            WHERE is_active = 1
+                              AND id NOT IN (SELECT DISTINCT store_id FROM store_invoice_links)
+                              AND id IN (SELECT DISTINCT store_id FROM store_export_items)
+                            """
+                        )
+                    )
+                    # Hard-delete active stores with 0 remaining links and no export history
+                    connection.execute(
+                        text(
+                            """
+                            DELETE FROM stores
+                            WHERE is_active = 1
+                              AND id NOT IN (SELECT DISTINCT store_id FROM store_invoice_links)
+                              AND id NOT IN (SELECT DISTINCT store_id FROM store_export_items)
+                            """
+                        )
+                    )
+                else:
+                    connection.execute(
+                        text(
+                            """
+                            DELETE FROM stores
+                            WHERE is_active = 1
+                              AND id NOT IN (SELECT DISTINCT store_id FROM store_invoice_links)
+                            """
+                        )
+                    )
 
 
 def get_db() -> Generator[Session, None, None]:

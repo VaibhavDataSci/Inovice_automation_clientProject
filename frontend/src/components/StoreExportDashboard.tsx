@@ -22,10 +22,12 @@ import {
 } from '../types';
 
 interface StoreExportDashboardProps {
+  dataVersion?: number;
   onNavigateToStore?: (storeId: string) => void;
 }
 
 export default function StoreExportDashboard({
+  dataVersion = 0,
   onNavigateToStore,
 }: StoreExportDashboardProps) {
   // Active tab: 'export' | 'history'
@@ -101,7 +103,7 @@ export default function StoreExportDashboard({
     } else {
       fetchHistory();
     }
-  }, [activeTab, fetchPreview, fetchHistory]);
+  }, [activeTab, fetchPreview, fetchHistory, dataVersion]);
 
   // -------------------------------------------------------------------------
   // Selection Handlers

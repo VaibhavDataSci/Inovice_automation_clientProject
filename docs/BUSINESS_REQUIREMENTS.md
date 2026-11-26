@@ -149,3 +149,16 @@ Both tracks share the same upload interface, PDF storage, deduplication, and OCR
 - Direct API push into proprietary client ERP/accounting software.
 - Inventing contact details or unsupported country values; the approved `India` default remains in scope.
 - Merging Product and Store data into a single combined worksheet.
+
+
+---
+
+## 9. Invoice Deletion, Active Data Lifecycle & Historical Export Preservation
+
+- **Active Data vs. Historical Exports**:
+  - Active Product Details and active Store Details are strictly derived from currently retained invoices.
+  - Historical `ExportBatch` (Product) and `StoreExportBatch` / `StoreExportItem` (Store) records and their generated `.xlsx` workbooks are immutable audit artifacts and must never be deleted or altered when a source invoice is deleted.
+- **Cascade Invoice Deletion Rules**:
+  1. Deleting an invoice removes all associated `ProductRow` and `StoreInvoiceLink` records within one database transaction.
+  2. Multi-invoice suppliers retain their `Store` record and remaining associations; if the primary invoice is deleted, the earliest remaining association (`linked_at` ascending) becomes primary and updates `default_document_no`/`default_document_type`.
+  3. When a supplier's last active invoice is deleted, the supplier is removed from active Store Details (hard-deleted if never exported, or archived via `is_active = False` if referenced by historical `StoreExportItem` audit records).

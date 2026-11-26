@@ -276,3 +276,16 @@ Record business/technical decisions with date, rationale, alternatives, and appr
   - Date: 2026-11-25
   - Decision: Verify that invoice ingestion, PDF storage, and OCR execution are shared as a single pipeline, while Product Details and Store Details maintain completely isolated database entities, review workspaces, approval gates, and Excel templates (`Product_Master_Data.xlsx` vs `cust.xlsx`). Failures in one workflow never compromise the other.
   - Status: Implemented & Verified (`tests/test_phase6_verification.py::TestDualTrackEndToEnd`).
+
+
+---
+
+## Decision 12 — Archive Exported Stores vs. Hard-Delete Unexported Stores on Last Invoice Deletion (2026-11-26)
+- **Context**: `StoreExportItem.store_id` has a non-null `ForeignKey("stores.id")` for historical audit traceability. Hard-deleting a `Store` that was previously exported would either violate the foreign key constraint (`PRAGMA foreign_keys=ON`) or destroy historical export traceability.
+- **Decision**:
+  - Add `is_active` boolean flag to `stores` (default `True`).
+  - When an invoice is deleted and a `Store` reaches `0` remaining `StoreInvoiceLink` records:
+    - Hard-delete the `Store` if it has no `StoreExportItem` history.
+    - Archive the `Store` (`is_active = False`) if it has `StoreExportItem` history.
+  - Filter all active Store queries, deduplication lookups, status counters, and export previews by `Store.is_active == True`.
+- **Rationale**: Preserves 100% of historical `StoreExportBatch` / `StoreExportItem` records and `.xlsx` files while ensuring zero orphaned or stale suppliers appear in active Store Details.

@@ -393,3 +393,20 @@ def validate_store_record(store: Store) -> Dict[str, Any]:
   - `GET /api/export/stores/batches`: Lists historical batches with store counts, dates, and download links.
   - `GET /api/export/stores/batches/{batch_id}/download`: Streams the generated `.xlsx` file.
 - **Guarantee**: Exported workbook matches template structure 100%, does not alter `reference/cust.xlsx`, and opens cleanly in Excel without corruption warnings.
+
+
+---
+
+## 16. Cascade Invoice Deletion Architecture & `Store.is_active` Lifecycle
+
+- **Transactional Cascade (`DELETE /api/invoices/{invoice_id}`)**:
+  - Executes `StoreRepository.handle_invoice_deletion(invoice_id)` and `db.delete(invoice)` inside a single SQLAlchemy transaction before purging the physical PDF from storage. On any DB failure, the transaction rolls back and the PDF remains intact.
+- **Active vs. Archived Store (`Store.is_active`)**:
+  - `stores.is_active` (`BOOLEAN NOT NULL DEFAULT 1`) distinguishes active suppliers from archived historical suppliers.
+  - When a Store's last active `StoreInvoiceLink` is deleted:
+    - If no `StoreExportItem` references `store.id`, the `Store` row is hard-deleted.
+    - If `StoreExportItem` references `store.id`, `store.is_active` is set to `False` (`review_status = 'pending'`, `default_document_no = None`) so `StoreExportItem.store_id` foreign-key integrity and export history remain 100% intact while the supplier disappears from all active Store APIs, counts, previews, and deduplication lookups.
+- **Frontend State Synchronization**:
+  - `App.tsx` increments a `dataVersion` counter on every invoice list refresh and passes it to `ExportDashboard`, `StoreWorkspace`, and `StoreExportDashboard`.
+  - `ExportDashboard` prunes deleted invoice IDs from `selectedInvoiceIds` and re-fetches `/api/export/preview` automatically.
+  - `StoreWorkspace` and `StoreExportDashboard` refresh active store lists, status counters, selected store detail panels, and export previews immediately without requiring a browser reload.

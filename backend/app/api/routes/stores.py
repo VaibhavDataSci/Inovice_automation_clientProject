@@ -39,7 +39,7 @@ router = APIRouter(prefix="/stores", tags=["Store Details"])
 # ---------------------------------------------------------------------------
 
 def _get_store_or_404(store_id: str, db: Session) -> Store:
-    store = db.query(Store).filter_by(id=store_id).first()
+    store = db.query(Store).filter(Store.id == store_id, Store.is_active.is_(True)).first()
     if not store:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Store not found")
     return store
@@ -283,7 +283,11 @@ def resolve_duplicate(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="target_store_id is required for action='merge_into'",
         )
-    target = db.query(Store).filter_by(id=payload.target_store_id).first()
+    target = (
+        db.query(Store)
+        .filter(Store.id == payload.target_store_id, Store.is_active.is_(True))
+        .first()
+    )
     if not target:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

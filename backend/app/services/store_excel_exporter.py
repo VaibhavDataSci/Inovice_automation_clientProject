@@ -201,8 +201,8 @@ class StoreExcelExporter:
         """Inspect export eligibility across stores without generating files."""
         invoice_selections = invoice_selections or {}
 
-        # If store_ids provided, filter to those; else evaluate all approved + pending stores
-        q = db.query(Store)
+        # If store_ids provided, filter to those; else evaluate all active stores
+        q = db.query(Store).filter(Store.is_active.is_(True))
         if store_ids:
             q = q.filter(Store.id.in_(store_ids))
         stores = q.order_by(Store.created_at.desc()).all()
@@ -269,8 +269,8 @@ class StoreExcelExporter:
         if not self.template_path.exists():
             raise FileNotFoundError(f"Authoritative store template not found at {self.template_path}")
 
-        # Fetch candidate stores
-        q = db.query(Store)
+        # Fetch candidate active stores
+        q = db.query(Store).filter(Store.is_active.is_(True))
         if store_ids:
             # Deduplicate incoming store_ids while preserving order
             seen_ids = set()

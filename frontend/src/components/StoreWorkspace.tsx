@@ -1126,7 +1126,7 @@ function StoreDetailPanel({
 // Main StoreWorkspace Container
 // ---------------------------------------------------------------------------
 
-export default function StoreWorkspace() {
+export default function StoreWorkspace({ dataVersion = 0 }: { dataVersion?: number }) {
   const [subTab, setSubTab] = useState<'review' | 'export'>('review');
   const [stores, setStores] = useState<Store[]>([]);
   const [statusSummary, setStatusSummary] = useState<Record<string, number>>({});
@@ -1147,22 +1147,22 @@ export default function StoreWorkspace() {
         setStatusSummary(data.status_summary);
         setLastRefreshed(new Date().toLocaleTimeString());
 
-        // Update currently selected store instance
-        if (selectedStore) {
-          const updated = data.items.find((s) => s.id === selectedStore.id);
-          setSelectedStore(updated ?? null);
-        }
+        // Update currently selected store instance (clears if deleted/archived)
+        setSelectedStore((prev) => {
+          if (!prev) return null;
+          return data.items.find((s) => s.id === prev.id) ?? null;
+        });
       }
     } catch (err) {
       console.error('Failed to fetch stores:', err);
     } finally {
       setLoading(false);
     }
-  }, [selectedStatus, selectedStore?.id]);
+  }, [selectedStatus]);
 
   useEffect(() => {
     fetchStores();
-  }, [fetchStores]);
+  }, [fetchStores, dataVersion]);
 
   const statusTabs = [
     { key: 'all', label: 'All Suppliers', count: statusSummary.all ?? 0 },
@@ -1230,6 +1230,7 @@ export default function StoreWorkspace() {
       {subTab === 'export' ? (
         <div className="p-6">
           <StoreExportDashboard
+            dataVersion={dataVersion}
             onNavigateToStore={(id) => {
               const target = stores.find((s) => s.id === id);
               if (target) {

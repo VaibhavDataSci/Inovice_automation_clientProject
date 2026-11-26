@@ -29,6 +29,7 @@ export default function App() {
   const [lastRefreshed, setLastRefreshed] = useState<string>('');
   const [reviewingInvoice, setReviewingInvoice] = useState<Invoice | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>('products');
+  const [dataVersion, setDataVersion] = useState<number>(0);
 
   const checkHealth = async () => {
     setHealthLoading(true);
@@ -60,6 +61,12 @@ export default function App() {
         setInvoices(data.items);
         setStatusSummary(data.status_summary);
         setLastRefreshed(new Date().toLocaleTimeString());
+        setDataVersion((v) => v + 1);
+        setReviewingInvoice((prev) => {
+          if (!prev) return null;
+          if (selectedStatus !== 'all') return prev;
+          return data.items.find((inv) => inv.id === prev.id) ?? null;
+        });
       }
     } catch (err) {
       console.error('Failed to fetch invoices:', err);
@@ -209,11 +216,12 @@ export default function App() {
                 <div className="p-5">
                   <ExportDashboard
                     invoices={invoices}
+                    dataVersion={dataVersion}
                     onOpenReview={(inv) => setReviewingInvoice(inv)}
                   />
                 </div>
               ) : (
-                <StoreWorkspace />
+                <StoreWorkspace dataVersion={dataVersion} />
               )}
             </div>
           </div>

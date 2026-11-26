@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.models.invoice import Invoice
 from backend.app.models.store import Store, StoreInvoiceLink
+from backend.app.models.store_export import StoreExportItem
 from backend.app.services.ocr.base import ExtractedStoreData
 
 logger = logging.getLogger("invoice_automation.store_repo")
@@ -92,15 +93,27 @@ class StoreRepository:
     def find_by_gstin(self, gstin: str) -> Optional[Store]:
         if not gstin:
             return None
-        return self.db.query(Store).filter(Store.gstin == gstin.upper().strip()).first()
+        return (
+            self.db.query(Store)
+            .filter(Store.gstin == gstin.upper().strip(), Store.is_active.is_(True))
+            .first()
+        )
 
     def find_by_pan(self, pan: str) -> Optional[Store]:
         if not pan:
             return None
-        return self.db.query(Store).filter(Store.pan_no == pan.upper().strip()).first()
+        return (
+            self.db.query(Store)
+            .filter(Store.pan_no == pan.upper().strip(), Store.is_active.is_(True))
+            .first()
+        )
 
     def find_by_id(self, store_id: str) -> Optional[Store]:
-        return self.db.query(Store).filter(Store.id == store_id).first()
+        return (
+            self.db.query(Store)
+            .filter(Store.id == store_id, Store.is_active.is_(True))
+            .first()
+        )
 
     def link_exists(self, store_id: str, invoice_id: str) -> bool:
         """Return True if this (store, invoice) link already exists."""
@@ -148,7 +161,8 @@ class StoreRepository:
             # --- 3 & 4. Name similarity ---
             if norm_name:
                 candidates = self.db.query(Store).filter(
-                    Store.normalized_name.isnot(None)
+                    Store.normalized_name.isnot(None),
+                    Store.is_active.is_(True),
                 ).all()
                 for cand in candidates:
                     ratio = SequenceMatcher(
@@ -301,13 +315,17 @@ class StoreRepository:
     def list_stores(
         self, status_filter: Optional[str] = None
     ) -> List[Store]:
-        q = self.db.query(Store)
+        q = self.db.query(Store).filter(Store.is_active.is_(True))
         if status_filter and status_filter != "all":
             q = q.filter(Store.review_status == status_filter)
         return q.order_by(Store.created_at.desc()).all()
 
     def get_store(self, store_id: str) -> Optional[Store]:
-        return self.db.query(Store).filter(Store.id == store_id).first()
+        return (
+            self.db.query(Store)
+            .filter(Store.id == store_id, Store.is_active.is_(True))
+            .first()
+        )
 
     # -----------------------------------------------------------------------
     # Update (PATCH)
@@ -365,7 +383,92 @@ class StoreRepository:
     # -----------------------------------------------------------------------
 
     def delete_store(self, store: Store) -> None:
-        self.db.delete(store)
+        has_export_history = (
+            self.db.query(StoreExportItem).filter_by(store_id=store.id).count() > 0
+        )
+        if has_export_history:
+            store.is_active = False
+            store.review_status = "pending"
+            store.default_document_no = None
+            store.updated_at = datetime.now(timezone.utc)
+        else:
+            self.db.delete(store)
+        self.db.flush()
+
+    def handle_invoice_deletion(self, invoice_id: str) -> None:
+        """Cascade invoice deletion into StoreInvoiceLink and Store lifecycle safely.
+
+        - Removes StoreInvoiceLink rows for the deleted invoice.
+        - If a linked Store has 0 remaining active invoice links:
+          - Archives the Store (is_active=False) if referenced by historical StoreExportItem.
+          - Hard-deletes the Store otherwise.
+        - If a linked Store still has remaining active invoice links:
+          - Retains the Store and remaining links.
+          - If the deleted link was primary, promotes the earliest remaining link
+            (ordered by linked_at ASC) to primary and updates default_document_no/type.
+        """
+        links_to_remove = (
+            self.db.query(StoreInvoiceLink).filter_by(invoice_id=invoice_id).all()
+        )
+        if not links_to_remove:
+            return
+
+        affected_store_ids = []
+        seen = set()
+        for lnk in links_to_remove:
+            if lnk.store_id not in seen:
+                seen.add(lnk.store_id)
+                affected_store_ids.append(lnk.store_id)
+
+        for lnk in links_to_remove:
+            self.db.delete(lnk)
+        self.db.flush()
+
+        for store_id in affected_store_ids:
+            store = self.db.query(Store).filter_by(id=store_id).first()
+            if not store:
+                continue
+
+            remaining_links = (
+                self.db.query(StoreInvoiceLink)
+                .filter_by(store_id=store_id)
+                .order_by(StoreInvoiceLink.linked_at.asc())
+                .all()
+            )
+
+            if not remaining_links:
+                has_export_history = (
+                    self.db.query(StoreExportItem).filter_by(store_id=store_id).count() > 0
+                )
+                if has_export_history:
+                    store.is_active = False
+                    store.review_status = "pending"
+                    store.default_document_no = None
+                    store.updated_at = datetime.now(timezone.utc)
+                    logger.info(
+                        "Archived Store %s (preserving export history) after deleting last invoice %s",
+                        store_id, invoice_id,
+                    )
+                else:
+                    self.db.expire(store, ["invoice_links"])
+                    self.db.delete(store)
+                    logger.info(
+                        "Deleted Store %s after deleting last invoice %s",
+                        store_id, invoice_id,
+                    )
+            else:
+                has_primary = any(lnk.is_primary for lnk in remaining_links)
+                if not has_primary:
+                    new_primary = remaining_links[0]
+                    new_primary.is_primary = True
+                    store.default_document_no = new_primary.invoice_number
+                    store.default_document_type = new_primary.document_type
+                    store.updated_at = datetime.now(timezone.utc)
+                    logger.info(
+                        "Reassigned primary invoice for Store %s to link %s (%s)",
+                        store_id, new_primary.id, new_primary.invoice_number,
+                    )
+
         self.db.flush()
 
     # -----------------------------------------------------------------------

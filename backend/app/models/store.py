@@ -126,6 +126,10 @@ class Store(Base):
     # True once the operator has manually edited any field
     is_manually_edited = Column(Boolean, nullable=False, default=False)
 
+    # Active lifecycle flag: False when archived after its last source invoice is deleted
+    # (preserved only for historical StoreExportItem foreign-key integrity)
+    is_active = Column(Boolean, nullable=False, default=True, server_default="1", index=True)
+
     # Optimistic concurrency: set to updated_at on every write
     expected_updated_at = Column(DateTime, nullable=True)
 

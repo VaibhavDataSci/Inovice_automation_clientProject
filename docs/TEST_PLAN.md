@@ -142,3 +142,15 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
   - 10 Store extraction prototype tests in `tests/test_store_extraction.py`: 10/10 passed.
   - 103 existing Product Details tests: 103/103 passed (zero regressions).
 - `cd frontend && npm run build` — **passed with 0 errors** in 1.53s (`tsc -b && vite build`).
+
+
+---
+
+## Cascade Invoice Deletion Test Coverage (`tests/test_cascade_deletion.py`)
+- Single-invoice deletion removes `ProductRow`, `StoreInvoiceLink`, and active `Store` record.
+- Multi-invoice supplier deletion removes only the deleted invoice's `ProductRow` and `StoreInvoiceLink`, retains the `Store` and remaining links, leaves unrelated stores untouched, and deterministically reassigns the primary invoice when the primary is deleted.
+- Deleting the final remaining invoice removes the supplier from active Store Details.
+- Historical `ExportBatch`, `StoreExportBatch`, `StoreExportItem`, and generated `.xlsx` files remain intact and downloadable unchanged; export previews exclude deleted invoices, products, and archived stores.
+- Repeated deletion requests return `404` safely.
+- Simulated DB failure rolls back the transaction cleanly, preserving all DB records and the physical PDF file.
+- Re-uploading a new invoice for a previously deleted/archived supplier creates a fresh active `Store` record cleanly.

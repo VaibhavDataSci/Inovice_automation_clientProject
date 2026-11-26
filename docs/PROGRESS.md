@@ -4,12 +4,12 @@ The coding agent must update this file at the end of every work session. Do not 
 
 ## Current status
 - **Active Module**: Store Details Extraction Module (Track 2)
-- **Current Phase**: Bug Fix — Store Details PDF Preview and Duplicate Invoice References (**COMPLETED**)
+- **Current Phase**: Critical Bug Fix — Cascade Invoice Deletion Across Product and Store Details (**COMPLETED**)
 - **Baseline Status**:
-  - **Track 1 (Product Details Extraction)**: Fully operational. Dual editing modes: compact review table and large, expanded near-full-screen editing workspace (`ExpandedProductEditor.tsx`) with product navigation, unsaved changes safeguards, synchronized PDF viewer, and structured 4-section form layout. 103 backend automated tests passing (100% green). Frontend production build passes cleanly with 0 errors. 29-column `Item Import` Excel export active.
-  - **Track 2 (Store Details Extraction)**: Fully operational. Country defaults to `India` with provenance tracking (`country_source = "defaulted"`). Mandatory-field blocking for store approval and export removed for Address, State, Country, Mobile No, and Full Name. Direct Excel export into `cust.xlsx` enabled. Store Review screen groups associated invoices by document reference (preventing duplicate rows) while preserving individual View PDF buttons for multi-source files. Both `/api/invoices/{id}/file` and `/api/invoices/{id}/pdf` endpoints active. SQLite foreign key cascade enforced and orphan link cleanup active on startup.
-  - **Full test suite**: **223 tests passing (100% green)** across 10 test modules.
-  - **Frontend build**: Production build passes cleanly with 0 TypeScript errors (`tsc -b && vite build` in 1.46s).
+  - **Track 1 (Product Details Extraction)**: Fully operational. Dual editing modes (`ReviewWorkspace.tsx` + `ExpandedProductEditor.tsx`), 29-column `Item Import` Excel export active. Invoice deletion cleanly removes `ProductRow`s, prunes `ExportDashboard` selections, and refreshes export previews without affecting historical `ExportBatch` records.
+  - **Track 2 (Store Details Extraction)**: Fully operational. Country defaults to `India` with provenance tracking (`country_source = "defaulted"`). Direct Excel export into `cust.xlsx` enabled. Invoice deletion transactionally updates `StoreInvoiceLink`s, deterministically reassigns primary invoice if needed, and removes/archives (`is_active = False`) `Store` records when 0 active links remain while preserving historical `StoreExportBatch`/`StoreExportItem` audit trails.
+  - **Full test suite**: **228 tests passing (100% green)** across 11 test modules.
+  - **Frontend build**: Production build passes cleanly with 0 TypeScript errors (`tsc -b && vite build` in 1.39s).
   - **Status**: **All Phases (0 to 6), Enhancements & Bug Fixes Completed**. Application is fully tested and ready for production deployment & client handover.
 - **Last updated**: 2026-11-26
 
@@ -70,6 +70,26 @@ The coding agent must update this file at the end of every work session. Do not 
 ---
 
 ## Session log
+
+### Critical Bug Fix — Cascade Invoice Deletion Across Product & Store Details (2026-11-26)
+
+#### Issues Resolved
+1. **Stale Store Records & Missing Cascade**:
+   - Added `is_active` lifecycle flag to `Store` (`backend/app/models/store.py`) and startup migration/cleanup (`cleanup_store_invoice_links` in `backend/app/database.py`).
+   - Implemented `StoreRepository.handle_invoice_deletion(invoice_id)` executed transactionally inside `DELETE /api/invoices/{invoice_id}` before storage file purge.
+   - Multi-invoice suppliers retain their `Store` and remaining associations; if the deleted invoice was primary, the earliest remaining association (`linked_at` ascending) is promoted to primary and updates `default_document_no`/`default_document_type`.
+   - When 0 active associations remain, unexported stores are hard-deleted and previously exported stores are archived (`is_active = False`) so historical `StoreExportBatch`/`StoreExportItem` records and `.xlsx` files remain intact while disappearing from all active Store lists, counts, previews, and deduplication lookups.
+2. **Frontend Stale Selections & Counts**:
+   - Added `dataVersion` propagation in `App.tsx` to `ExportDashboard`, `StoreWorkspace`, and `StoreExportDashboard`.
+   - `ExportDashboard.tsx` now prunes deleted/ineligible invoice IDs from `selectedInvoiceIds` and refreshes export previews automatically.
+   - `StoreWorkspace.tsx` and `StoreExportDashboard.tsx` refresh active stores, status counts, selected store panels, and export previews immediately after deletion.
+
+#### Test Results
+- **Automated Tests**: 228 passed (100% green) across 11 test modules (including 5 new tests in `tests/test_cascade_deletion.py`).
+- **Frontend Build**: `tsc -b && vite build` passed cleanly with 0 errors in 1.39s.
+- **Dev Database**: 0 active orphan stores remaining.
+
+---
 
 ### Bug Fix — Store Details PDF Preview and Duplicate Invoice References (2026-11-26)
 

@@ -20,11 +20,13 @@ import {
 
 interface ExportDashboardProps {
   invoices: Invoice[];
+  dataVersion?: number;
   onOpenReview?: (invoice: Invoice) => void;
 }
 
 export default function ExportDashboard({
   invoices,
+  dataVersion = 0,
   onOpenReview,
 }: ExportDashboardProps) {
   // Selected invoices for multi-invoice export
@@ -59,19 +61,30 @@ export default function ExportDashboard({
 
   useEffect(() => {
     fetchHistory();
-  }, [fetchHistory]);
+  }, [fetchHistory, dataVersion]);
 
-  // Default selection: select all invoices with status 'verified' or 'extracted' or 'needs_review'
+  // Keep selectedInvoiceIds synchronized with current invoices:
+  // - Prune deleted or ineligible invoice IDs immediately
+  // - Auto-select eligible invoices on initial load
   useEffect(() => {
-    const ready = invoices
+    const eligibleIds = invoices
       .filter((inv) => ['verified', 'extracted', 'needs_review'].includes(inv.processing_status))
       .map((inv) => inv.id);
-    if (ready.length > 0 && selectedInvoiceIds.size === 0) {
-      setSelectedInvoiceIds(new Set(ready));
-    }
+    const eligibleSet = new Set(eligibleIds);
+
+    setSelectedInvoiceIds((prev) => {
+      if (prev.size === 0) {
+        return eligibleIds.length > 0 ? new Set(eligibleIds) : prev;
+      }
+      const pruned = new Set(Array.from(prev).filter((id) => eligibleSet.has(id)));
+      if (pruned.size === prev.size && Array.from(prev).every((id) => pruned.has(id))) {
+        return prev;
+      }
+      return pruned;
+    });
   }, [invoices]);
 
-  // Fetch preview whenever selected invoices change
+  // Fetch preview whenever selected invoices or underlying invoice data change
   useEffect(() => {
     if (selectedInvoiceIds.size === 0) {
       setPreview(null);
@@ -98,7 +111,7 @@ export default function ExportDashboard({
     };
 
     fetchPreview();
-  }, [selectedInvoiceIds]);
+  }, [selectedInvoiceIds, dataVersion]);
 
   const handleToggleInvoice = (invoiceId: string) => {
     setSelectedInvoiceIds((prev) => {

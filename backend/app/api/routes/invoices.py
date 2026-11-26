@@ -253,15 +253,22 @@ def delete_invoice(invoice_id: str, db: Session = Depends(get_db)):
     if not invoice:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
 
+    file_path = invoice.file_path
+    from backend.app.services.store_repository import StoreRepository
+
+    try:
+        StoreRepository(db).handle_invoice_deletion(invoice_id)
+        db.delete(invoice)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    # Purge physical file only after DB transaction commits cleanly
     storage = get_storage_service()
-    storage.delete_file(invoice.file_path)
+    storage.delete_file(file_path)
 
-    # Explicitly remove any StoreInvoiceLink references before deleting invoice
-    db.query(StoreInvoiceLink).filter_by(invoice_id=invoice_id).delete()
-
-    db.delete(invoice)
-    db.commit()
-    logger.info("Deleted invoice '%s' and purged file '%s'", invoice_id, invoice.file_path)
+    logger.info("Deleted invoice '%s' and purged file '%s'", invoice_id, file_path)
     return {"deleted": True, "id": invoice_id}
 
 

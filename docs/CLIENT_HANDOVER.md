@@ -232,3 +232,12 @@ To guarantee data quality in your business software, **no unapproved record can 
    - Uploaded PDF copies are archived in `data/storage/pdfs/`.
    - Exported Excel workbooks are stored in `data/storage/exports/` and `data/storage/store_exports/`.
    - Regularly back up the `data/` directory to an external drive or cloud backup.
+
+
+---
+
+## 10. Deleting Invoices & Historical Export Preservation
+- Deleting an invoice from the **Invoice Queue** permanently removes its extracted **Product Details** rows and its **Store Details** invoice association.
+- If a supplier still has other uploaded invoices, the supplier profile remains active with its remaining invoices (and automatically promotes another invoice as the export reference if the primary invoice was deleted).
+- If the deleted invoice was the supplier's last remaining invoice, the supplier is automatically removed from the active **Store Details** workspace and status counters.
+- **Export History**: Previously generated Product and Store Excel workbooks under **Export History** are never deleted or modified when a source invoice is deleted, and remain downloadable for audit purposes.
