@@ -4,13 +4,13 @@ The coding agent must update this file at the end of every work session. Do not 
 
 ## Current status
 - **Active Module**: Store Details Extraction Module (Track 2)
-- **Current Phase**: UI Enhancement — Expanded Product Details Editing Workspace (**COMPLETED**)
+- **Current Phase**: Bug Fix — Store Details PDF Preview and Duplicate Invoice References (**COMPLETED**)
 - **Baseline Status**:
   - **Track 1 (Product Details Extraction)**: Fully operational. Dual editing modes: compact review table and large, expanded near-full-screen editing workspace (`ExpandedProductEditor.tsx`) with product navigation, unsaved changes safeguards, synchronized PDF viewer, and structured 4-section form layout. 103 backend automated tests passing (100% green). Frontend production build passes cleanly with 0 errors. 29-column `Item Import` Excel export active.
-  - **Track 2 (Store Details Extraction)**: Fully operational. Country defaults to `India` with provenance tracking (`country_source = "defaulted"`). Mandatory-field blocking for store approval and export removed for Address, State, Country, Mobile No, and Full Name. Incomplete records can be approved and exported directly into `cust.xlsx` for manual completion inside Excel. Cells remain editable. Conflicting GSTINs continue to block export.
-  - **Full test suite**: **218 tests passing (100% green)** across 10 test modules.
-  - **Frontend build**: Production build passes cleanly with 0 TypeScript errors (`tsc -b && vite build` in 1.37s).
-  - **Status**: **All Phases (0 to 6) & UI Enhancements Completed**. Application is fully tested and ready for production deployment & client handover.
+  - **Track 2 (Store Details Extraction)**: Fully operational. Country defaults to `India` with provenance tracking (`country_source = "defaulted"`). Mandatory-field blocking for store approval and export removed for Address, State, Country, Mobile No, and Full Name. Direct Excel export into `cust.xlsx` enabled. Store Review screen groups associated invoices by document reference (preventing duplicate rows) while preserving individual View PDF buttons for multi-source files. Both `/api/invoices/{id}/file` and `/api/invoices/{id}/pdf` endpoints active. SQLite foreign key cascade enforced and orphan link cleanup active on startup.
+  - **Full test suite**: **223 tests passing (100% green)** across 10 test modules.
+  - **Frontend build**: Production build passes cleanly with 0 TypeScript errors (`tsc -b && vite build` in 1.46s).
+  - **Status**: **All Phases (0 to 6), Enhancements & Bug Fixes Completed**. Application is fully tested and ready for production deployment & client handover.
 - **Last updated**: 2026-11-26
 
 ---
@@ -70,6 +70,27 @@ The coding agent must update this file at the end of every work session. Do not 
 ---
 
 ## Session log
+
+### Bug Fix — Store Details PDF Preview and Duplicate Invoice References (2026-11-26)
+
+#### Issues Resolved
+1. **Issue 1 — View PDF returns Not Found**:
+   - Resolved URL mismatch by adding `@router.get("/{invoice_id}/pdf")` as an explicit decorator alias for `get_invoice_file()` in `invoices.py`, and updated frontend to `/api/invoices/${lnk.invoice_id}/file`.
+   - Enabled SQLite foreign key enforcement (`PRAGMA foreign_keys = ON;`) on engine connection.
+   - Added startup migration utility `cleanup_store_invoice_links()` in `database.py` and invoked in `main.py` lifespan to remove orphan links.
+   - Explicitly delete linked `StoreInvoiceLink` records prior to deleting an invoice in `delete_invoice()`.
+   - Guarded Store API `_build_response()` to exclude orphan links and populate original `filename` and `file_hash`.
+2. **Issue 2 — Duplicate Associated Invoice Options**:
+   - Prevented duplicate links in `StoreRepository.upsert_from_extraction()` when uploading identical file hashes.
+   - Implemented document-reference grouping (`useMemo`) in `StoreWorkspace.tsx` so identical document numbers/dates render as a single selectable radio option.
+   - If multiple source files exist for that document reference, rendered a `(X source files)` badge alongside individual `View PDF` buttons for each source file, maintaining complete auditability without duplicate clutter.
+
+#### Test Results
+- **Automated Tests**: 223 passed (100% green) across all 10 test modules.
+- **Frontend Build**: `tsc -b && vite build` passed cleanly with 0 errors.
+- **Dev Database**: 0 orphan links remaining.
+
+---
 
 ### UI Enhancement — Expanded Product Details Editing Workspace (2026-11-26)
 

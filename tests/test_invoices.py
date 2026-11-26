@@ -218,3 +218,54 @@ def test_delete_invoice_and_storage_cleanup(client, test_storage):
     # Verify storage file was purged
     assert test_storage.file_exists(file_path) is False
 
+
+def test_view_invoice_pdf_alias_endpoint(client):
+    pdf_bytes = create_minimal_pdf_bytes("PDF Alias Test")
+    files = [("files", ("alias_test.pdf", io.BytesIO(pdf_bytes), "application/pdf"))]
+    upload_res = client.post("/api/invoices/upload", files=files)
+    invoice_id = upload_res.json()["items"][0]["invoice"]["id"]
+
+    # Stream using /{invoice_id}/pdf alias
+    pdf_res = client.get(f"/api/invoices/{invoice_id}/pdf")
+    assert pdf_res.status_code == 200
+    assert pdf_res.headers["content-type"] == "application/pdf"
+    assert 'inline; filename="alias_test.pdf"' in pdf_res.headers["content-disposition"]
+    assert pdf_res.content == pdf_bytes
+
+    # Missing invoice returns 404
+    missing_res = client.get("/api/invoices/non_existent_id/pdf")
+    assert missing_res.status_code == 404
+    assert missing_res.json()["detail"] == "Invoice not found"
+
+
+def test_delete_invoice_cleans_up_store_invoice_links(client, test_db_session):
+    from backend.app.models.store import Store, StoreInvoiceLink
+    pdf_bytes = create_minimal_pdf_bytes("Link Cascade Test")
+    files = [("files", ("cascade_inv.pdf", io.BytesIO(pdf_bytes), "application/pdf"))]
+    upload_res = client.post("/api/invoices/upload", files=files)
+    invoice_id = upload_res.json()["items"][0]["invoice"]["id"]
+
+    # Create Store and Link
+    store = Store(full_name="Cascade Supplier", gstin="33AAAAA0000A1Z5", review_status="pending")
+    test_db_session.add(store)
+    test_db_session.flush()
+
+    link = StoreInvoiceLink(
+        store_id=store.id,
+        invoice_id=invoice_id,
+        invoice_number="INV/CASCADE/1",
+        is_primary=True,
+    )
+    test_db_session.add(link)
+    test_db_session.commit()
+
+    # Verify link exists
+    assert test_db_session.query(StoreInvoiceLink).filter_by(invoice_id=invoice_id).count() == 1
+
+    # Delete invoice via API
+    del_res = client.delete(f"/api/invoices/{invoice_id}")
+    assert del_res.status_code == 200
+
+    # Verify link is deleted (no orphan link)
+    assert test_db_session.query(StoreInvoiceLink).filter_by(invoice_id=invoice_id).count() == 0
+

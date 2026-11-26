@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Building2,
   CheckCircle2,
@@ -336,7 +336,15 @@ function StoreCard({
       <div className="flex items-center justify-between text-xs text-slate-500 pt-1 border-t border-slate-100">
         <span className="flex items-center gap-1">
           <FileText className="w-3 h-3 text-slate-400" />
-          {store.linked_invoices.length} invoice{store.linked_invoices.length !== 1 ? 's' : ''}
+          {new Set(
+            store.linked_invoices.map(
+              (l) => `${(l.invoice_number || '').trim().toLowerCase()}__${(l.invoice_date || '').trim().toLowerCase()}`
+            )
+          ).size} invoice{new Set(
+            store.linked_invoices.map(
+              (l) => `${(l.invoice_number || '').trim().toLowerCase()}__${(l.invoice_date || '').trim().toLowerCase()}`
+            )
+          ).size !== 1 ? 's' : ''}
         </span>
         {store.review_status !== 'approved' && missingCount > 0 ? (
           <span className="text-xs font-semibold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-100">
@@ -387,6 +395,50 @@ function StoreDetailPanel({
     setBanner(null);
     setMergeTargetId('');
   }, [store.id]);
+
+  // Group linked invoices by invoice_number, date, and document_type to avoid duplicate rows
+  const distinctInvoiceGroups = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        key: string;
+        invoice_number: string | null;
+        invoice_date: string | null;
+        document_type: string | null;
+        is_primary: boolean;
+        primaryLink: StoreInvoiceLink;
+        links: StoreInvoiceLink[];
+      }
+    >();
+
+    for (const lnk of store.linked_invoices) {
+      const normNum = (lnk.invoice_number || '').trim();
+      const normDate = (lnk.invoice_date || '').trim();
+      const normType = (lnk.document_type || '').trim();
+      const groupKey = `${normNum.toLowerCase()}__${normDate.toLowerCase()}__${normType.toLowerCase()}`;
+
+      const existing = map.get(groupKey);
+      if (!existing) {
+        map.set(groupKey, {
+          key: groupKey,
+          invoice_number: lnk.invoice_number || null,
+          invoice_date: lnk.invoice_date || null,
+          document_type: lnk.document_type || null,
+          is_primary: lnk.is_primary,
+          primaryLink: lnk,
+          links: [lnk],
+        });
+      } else {
+        existing.links.push(lnk);
+        if (lnk.is_primary) {
+          existing.is_primary = true;
+          existing.primaryLink = lnk;
+        }
+      }
+    }
+
+    return Array.from(map.values());
+  }, [store.linked_invoices]);
 
   const setField = (field: keyof StoreUpdate, value: string) => {
     setEdits((prev) => ({ ...prev, [field]: value }));
@@ -669,63 +721,96 @@ function StoreDetailPanel({
           <div className="flex items-center justify-between mb-2">
             <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
               <FileText className="w-3.5 h-3.5 text-indigo-600" />
-              Associated Invoices ({store.linked_invoices.length})
+              Associated Invoices ({distinctInvoiceGroups.length}
+              {store.linked_invoices.length > distinctInvoiceGroups.length
+                ? ` · ${store.linked_invoices.length} files`
+                : ''})
             </h3>
             <span className="text-[11px] text-slate-400">
               Select which invoice provides the export Document No.
             </span>
           </div>
 
-          {store.linked_invoices.length === 0 ? (
+          {distinctInvoiceGroups.length === 0 ? (
             <p className="text-xs text-slate-400 italic">No invoices linked.</p>
           ) : (
             <div className="space-y-2 mt-2">
-              {store.linked_invoices.map((lnk) => (
+              {distinctInvoiceGroups.map((grp) => (
                 <div
-                  key={lnk.id}
-                  className={`flex items-center justify-between p-3 rounded-lg border text-xs gap-3 transition ${lnk.is_primary
-                    ? 'border-indigo-300 bg-indigo-50/50 shadow-2xs'
-                    : 'border-slate-200 bg-white hover:border-slate-300'
-                    }`}
+                  key={grp.key}
+                  className={`flex items-center justify-between p-3 rounded-lg border text-xs gap-3 transition ${
+                    grp.is_primary
+                      ? 'border-indigo-300 bg-indigo-50/50 shadow-2xs'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <input
                       type="radio"
                       name={`primary_invoice_${store.id}`}
-                      checked={lnk.is_primary}
-                      onChange={() => handleSetPrimaryInvoice(lnk)}
-                      disabled={settingPrimary === lnk.id}
+                      checked={grp.is_primary}
+                      onChange={() => handleSetPrimaryInvoice(grp.primaryLink)}
+                      disabled={settingPrimary === grp.primaryLink.id}
                       className="w-4 h-4 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
                       title="Set as export Document Reference"
                     />
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-mono font-bold text-slate-800">
-                          {lnk.invoice_number ?? 'Invoice No. Not Found'}
+                          {grp.invoice_number ?? 'Invoice No. Not Found'}
                         </span>
-                        {lnk.is_primary && (
+                        {grp.is_primary && (
                           <span className="px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-700 text-[10px] font-bold">
                             Default Export Reference
                           </span>
                         )}
+                        {grp.links.length > 1 && (
+                          <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-medium">
+                            {grp.links.length} source files
+                          </span>
+                        )}
                       </div>
                       <div className="flex items-center gap-3 text-slate-500 text-[11px] mt-0.5">
-                        {lnk.invoice_date && <span>Date: {lnk.invoice_date}</span>}
-                        <span>Type: {lnk.document_type || 'Tax Invoice'}</span>
+                        {grp.invoice_date && <span>Date: {grp.invoice_date}</span>}
+                        <span>Type: {grp.document_type || 'Tax Invoice'}</span>
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    <a
-                      href={`/api/invoices/${lnk.invoice_id}/pdf`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white border border-slate-200 text-indigo-600 hover:text-indigo-800 hover:border-indigo-200 transition text-xs font-medium shadow-2xs"
-                      title="Open and inspect original invoice PDF in a new tab"
-                    >
-                      <ExternalLink className="w-3 h-3" /> View PDF
-                    </a>
+                  <div className="flex items-center gap-2 flex-shrink-0 flex-wrap justify-end">
+                    {grp.links.length === 1 ? (
+                      <a
+                        href={`/api/invoices/${grp.links[0].invoice_id}/file`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-white border border-slate-200 text-indigo-600 hover:text-indigo-800 hover:border-indigo-200 transition text-xs font-medium shadow-2xs"
+                        title={
+                          grp.links[0].filename
+                            ? `Open ${grp.links[0].filename} in a new tab`
+                            : 'Open and inspect original invoice PDF in a new tab'
+                        }
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" /> View PDF
+                      </a>
+                    ) : (
+                      grp.links.map((lnk, idx) => (
+                        <a
+                          key={lnk.id}
+                          href={`/api/invoices/${lnk.invoice_id}/file`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white border border-slate-200 text-indigo-600 hover:text-indigo-800 hover:border-indigo-200 transition text-xs font-medium shadow-2xs"
+                          title={
+                            lnk.filename
+                              ? `Open ${lnk.filename} in a new tab`
+                              : `Open source file #${idx + 1} in a new tab`
+                          }
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          View PDF {lnk.filename ? `(${lnk.filename})` : `#${idx + 1}`}
+                        </a>
+                      ))
+                    )}
                   </div>
                 </div>
               ))}

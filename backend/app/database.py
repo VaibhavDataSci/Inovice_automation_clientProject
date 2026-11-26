@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 from typing import Generator
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, inspect, text, event
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
 from backend.app.config import get_settings
 
@@ -25,6 +25,16 @@ else:
         pool_pre_ping=True,
         echo=False
     )
+
+
+@event.listens_for(engine, "connect")
+def set_sqlite_pragma(dbapi_connection, connection_record):
+    """Enforce foreign key constraints on SQLite connections."""
+    if settings.database_url.startswith("sqlite"):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
@@ -50,6 +60,22 @@ def migrate_store_country_defaults(bind) -> None:
                 """
             )
         )
+
+
+def cleanup_store_invoice_links(bind) -> None:
+    """Remove orphan store_invoice_links whose parent invoice or store has been deleted."""
+    with bind.begin() as connection:
+        tables = inspect(connection).get_table_names()
+        if "store_invoice_links" in tables:
+            connection.execute(
+                text(
+                    """
+                    DELETE FROM store_invoice_links
+                    WHERE invoice_id NOT IN (SELECT id FROM invoices)
+                       OR store_id NOT IN (SELECT id FROM stores)
+                    """
+                )
+            )
 
 
 def get_db() -> Generator[Session, None, None]:

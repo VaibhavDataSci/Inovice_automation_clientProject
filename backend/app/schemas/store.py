@@ -16,6 +16,8 @@ class StoreInvoiceLinkResponse(BaseModel):
     invoice_date: Optional[str] = None
     document_type: Optional[str] = None
     is_primary: bool = False
+    filename: Optional[str] = None
+    file_hash: Optional[str] = None
     linked_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

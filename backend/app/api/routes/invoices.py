@@ -9,6 +9,7 @@ from sqlalchemy import func
 from backend.app.database import get_db
 from backend.app.models.invoice import Invoice
 from backend.app.models.product_row import ProductRow
+from backend.app.models.store import StoreInvoiceLink
 from backend.app.services.storage import get_storage_service
 from backend.app.services.pdf_validator import validate_pdf_content, PDFValidationError
 from backend.app.services.extraction_service import ExtractionService
@@ -190,6 +191,7 @@ def get_invoice(invoice_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/{invoice_id}/file", summary="Stream or download original PDF")
+@router.get("/{invoice_id}/pdf", summary="Stream or download original PDF (alias)")
 def get_invoice_file(
     invoice_id: str,
     download: bool = Query(False, description="If true, sets attachment header for file download"),
@@ -253,6 +255,9 @@ def delete_invoice(invoice_id: str, db: Session = Depends(get_db)):
 
     storage = get_storage_service()
     storage.delete_file(invoice.file_path)
+
+    # Explicitly remove any StoreInvoiceLink references before deleting invoice
+    db.query(StoreInvoiceLink).filter_by(invoice_id=invoice_id).delete()
 
     db.delete(invoice)
     db.commit()

@@ -17,6 +17,7 @@ from typing import Optional, Dict, List, Any
 
 from sqlalchemy.orm import Session
 
+from backend.app.models.invoice import Invoice
 from backend.app.models.store import Store, StoreInvoiceLink
 from backend.app.services.ocr.base import ExtractedStoreData
 
@@ -217,7 +218,28 @@ class StoreRepository:
                 self._fill_missing_fields(store, extracted, skip_non_null=True)
 
         # --- Link this invoice to the store (idempotent) ---
-        if not self.link_exists(store.id, invoice_id):
+        incoming_inv = self.db.query(Invoice).filter_by(id=invoice_id).first()
+        existing_link_with_hash = None
+        if incoming_inv and incoming_inv.file_hash:
+            for lnk in store.invoice_links:
+                if lnk.invoice and lnk.invoice.file_hash == incoming_inv.file_hash:
+                    existing_link_with_hash = lnk
+                    break
+
+        if existing_link_with_hash:
+            logger.info(
+                "Invoice %s has identical file_hash to existing link %s on Store %s — preserving existing link",
+                invoice_id, existing_link_with_hash.id, store.id,
+            )
+            # Update link metadata if previously missing
+            if not existing_link_with_hash.invoice_number and extracted.document_no:
+                existing_link_with_hash.invoice_number = extracted.document_no
+            if not existing_link_with_hash.invoice_date and extracted.invoice_date:
+                existing_link_with_hash.invoice_date = extracted.invoice_date
+            if not existing_link_with_hash.document_type and extracted.document_type:
+                existing_link_with_hash.document_type = extracted.document_type
+            self.db.flush()
+        elif not self.link_exists(store.id, invoice_id):
             is_first_link = len(store.invoice_links) == 0
             link = StoreInvoiceLink(
                 store=store,

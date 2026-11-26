@@ -206,6 +206,8 @@ export interface StoreInvoiceLink {
   invoice_date?: string | null;
   document_type?: string | null;
   is_primary: boolean;
+  filename?: string | null;
+  file_hash?: string | null;
   linked_at: string;
 }
 

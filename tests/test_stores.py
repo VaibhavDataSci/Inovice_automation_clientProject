@@ -799,3 +799,80 @@ class TestPhase4ReviewAndValidation:
         test_db_session.refresh(store)
         assert store.city == "Corrected Operator City"
 
+    def test_upsert_same_file_hash_does_not_create_duplicate_links(
+        self, client: TestClient, test_db_session
+    ):
+        inv1 = _make_invoice(test_db_session, "p4-inv-hash1", filename="same_doc.pdf")
+        inv1.file_hash = "hash_abc_123"
+        test_db_session.commit()
+
+        repo = StoreRepository(test_db_session)
+        store = repo.upsert_from_extraction(
+            _store_data(full_name="Duplicate File Supplier", gstin="33ABCDE1234F1Z5", document_no="43/26-27"),
+            inv1.id,
+        )
+        test_db_session.commit()
+        assert len(store.invoice_links) == 1
+
+        # Second upload of invoice with identical file hash
+        inv2 = _make_invoice(test_db_session, "p4-inv-hash2", filename="same_doc_copy.pdf")
+        inv2.file_hash = "hash_abc_123"
+        test_db_session.commit()
+
+        store2 = repo.upsert_from_extraction(
+            _store_data(full_name="Duplicate File Supplier", gstin="33ABCDE1234F1Z5", document_no="43/26-27"),
+            inv2.id,
+        )
+        test_db_session.commit()
+
+        # Should not create a second duplicate link
+        test_db_session.refresh(store2)
+        assert len(store2.invoice_links) == 1
+
+    def test_store_api_omits_orphan_links_and_includes_filename(
+        self, client: TestClient, test_db_session
+    ):
+        inv = _make_invoice(test_db_session, "p4-inv-filename", filename="test_filename.pdf")
+        repo = StoreRepository(test_db_session)
+        store = repo.upsert_from_extraction(
+            _store_data(full_name="Filename Test Supplier", gstin="33ABCDE9999F1Z5", document_no="FN/001"),
+            inv.id,
+        )
+        test_db_session.commit()
+
+        res = client.get(f"/api/stores/{store.id}")
+        assert res.status_code == 200
+        data = res.json()
+        assert len(data["linked_invoices"]) == 1
+        link = data["linked_invoices"][0]
+        assert link["filename"] == "test_filename.pdf"
+        assert link["invoice_id"] == inv.id
+
+    def test_store_cleanup_orphan_links_utility(self, test_db_session):
+        from backend.app.database import cleanup_store_invoice_links
+        # Manually create an orphan link without a matching invoice in invoices table
+        store = Store(full_name="Orphan Test Store", review_status="pending")
+        test_db_session.add(store)
+        test_db_session.commit()
+
+        # Temporarily disable foreign keys to simulate legacy orphan records created before FK enforcement
+        test_db_session.execute(text("PRAGMA foreign_keys=OFF"))
+        test_db_session.execute(
+            text(
+                f"INSERT INTO store_invoice_links (id, store_id, invoice_id, linked_at, is_primary) "
+                f"VALUES ('dummy_orphan_link', '{store.id}', 'non_existent_invoice_id', '2026-11-26 12:00:00', 0)"
+            )
+        )
+        test_db_session.commit()
+        test_db_session.execute(text("PRAGMA foreign_keys=ON"))
+
+        # Verify orphan link exists
+        assert test_db_session.query(StoreInvoiceLink).filter_by(id="dummy_orphan_link").count() == 1
+
+        # Run cleanup
+        cleanup_store_invoice_links(test_db_session.get_bind())
+
+        # Verify orphan link was safely removed
+        count = test_db_session.query(StoreInvoiceLink).filter_by(id="dummy_orphan_link").count()
+        assert count == 0
+

@@ -53,6 +53,9 @@ def _build_response(store: Store) -> StoreResponse:
     # Build linked_invoices from ORM relationship
     links = []
     for lnk in (store.invoice_links or []):
+        # Guard against orphan links where invoice no longer exists in database
+        if lnk.invoice is None:
+            continue
         links.append({
             "id": lnk.id,
             "invoice_id": lnk.invoice_id,
@@ -60,6 +63,8 @@ def _build_response(store: Store) -> StoreResponse:
             "invoice_date": lnk.invoice_date,
             "document_type": lnk.document_type,
             "is_primary": lnk.is_primary,
+            "filename": lnk.invoice.filename if lnk.invoice else None,
+            "file_hash": lnk.invoice.file_hash if lnk.invoice else None,
             "linked_at": lnk.linked_at,
         })
 
