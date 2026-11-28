@@ -4,14 +4,14 @@ The coding agent must update this file at the end of every work session. Do not 
 
 ## Current status
 - **Active Module**: Store Details Extraction Module (Track 2)
-- **Current Phase**: Critical Bug Fix — Cascade Invoice Deletion Across Product and Store Details (**COMPLETED**)
+- **Current Phase**: Final Review — Synthetic Mobile Allocation Lifecycle (**COMPLETED**)
 - **Baseline Status**:
-  - **Track 1 (Product Details Extraction)**: Fully operational. Dual editing modes (`ReviewWorkspace.tsx` + `ExpandedProductEditor.tsx`), 29-column `Item Import` Excel export active. Invoice deletion cleanly removes `ProductRow`s, prunes `ExportDashboard` selections, and refreshes export previews without affecting historical `ExportBatch` records.
-  - **Track 2 (Store Details Extraction)**: Fully operational. Country defaults to `India` with provenance tracking (`country_source = "defaulted"`). Direct Excel export into `cust.xlsx` enabled. Invoice deletion transactionally updates `StoreInvoiceLink`s, deterministically reassigns primary invoice if needed, and removes/archives (`is_active = False`) `Store` records when 0 active links remain while preserving historical `StoreExportBatch`/`StoreExportItem` audit trails.
-  - **Full test suite**: **228 tests passing (100% green)** across 11 test modules.
-  - **Frontend build**: Production build passes cleanly with 0 TypeScript errors (`tsc -b && vite build` in 1.39s).
-  - **Status**: **All Phases (0 to 6), Enhancements & Bug Fixes Completed**. Application is fully tested and ready for production deployment & client handover.
-- **Last updated**: 2026-11-26
+  - **Track 1 (Product Details Extraction)**: Fully operational and untouched. Dual editing modes (`ReviewWorkspace.tsx` + `ExpandedProductEditor.tsx`), 29-column `Item Import` Excel export active.
+  - **Track 2 (Store Details Extraction)**: Fully operational. Allocation side-effects completely eliminated from read operations (`GET /api/stores`, `GET /api/stores/{id}`, and `/api/export/stores/preview` are 100% read-only). Allocation occurs exclusively during OCR extraction/ingestion (`upsert_from_extraction`) after deduplication and before human review. Startup backfill (`backfill_missing_synthetic_mobiles`) is idempotent and thread-safe, processing only active stores missing mobile numbers without touching actual OCR or manually entered numbers. Re-runs or multiple workers perform 0 duplicate allocations. Store Export Preview and Excel export (`cust.xlsx`) reuse pre-assigned numbers without generating during export.
+  - **Full test suite**: **247 tests passing (100% green)** across 12 test modules.
+  - **Frontend build**: Production build passes cleanly with 0 TypeScript errors (`tsc -b && vite build` in 1.42s).
+  - **Status**: **All Phases (0 to 6), Enhancements & Change Requests Completed**. Application is fully tested and ready for client configuration & handover.
+- **Last updated**: 2026-11-28
 
 ---
 
@@ -70,6 +70,27 @@ The coding agent must update this file at the end of every work session. Do not 
 ---
 
 ## Session log
+
+### Change Request — Unique Synthetic Mobile Number Generation (2026-11-28)
+
+#### Features & Safeguards Delivered
+- **Configuration (`backend/app/config.py`)**:
+  - Added `SYNTHETIC_MOBILE_PREFIXES` (`1,2,3,4,5`), `SYNTHETIC_MOBILE_START`, and `SYNTHETIC_MOBILE_END` (disabled by default until client configures approved range).
+  - Enforced strict validation: 10 digits, allowed first digits `1–5` only (never `6–9` or `0`), valid start/end ordering, and no overlap with disallowed prefixes.
+- **Allocator & Provenance (`backend/app/services/synthetic_mobile.py`, `backend/app/models/store.py`)**:
+  - Added `stores.mobile_source` (`ocr_extracted`, `manual`, `synthetic_placeholder`, `none`) and `synthetic_mobile_allocations` table (`mobile_no` PK, `status` = `active | retired`).
+  - Concurrency-safe sequential allocation (`threading.Lock` + DB PK + nested savepoints) checking against all real and synthetic numbers.
+  - Replaced synthetic identifiers (manual or OCR) are permanently retired and never reused.
+- **Store Export & UI (`backend/app/services/store_excel_exporter.py`, `frontend/src/components/StoreWorkspace.tsx`)**:
+  - Missing configuration blocks export of suppliers lacking Mobile No with HTTP 422 while allowing exports of suppliers that already have valid 10-digit numbers.
+  - Allocated synthetic numbers persist on `Store` and export as `@` text in `cust.xlsx`.
+  - UI clearly distinguishes `Synthetic Placeholder` from `Extracted from supplier invoice` and `Manually entered`.
+
+#### Test Results
+- **Automated Tests**: 244 passed (100% green) across 12 test modules (including 16 new tests in `tests/test_synthetic_mobile.py`).
+- **Frontend Build**: `tsc -b && vite build` passed cleanly with 0 errors in 1.33s.
+
+---
 
 ### Critical Bug Fix — Cascade Invoice Deletion Across Product & Store Details (2026-11-26)
 

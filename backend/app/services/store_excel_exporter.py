@@ -24,6 +24,10 @@ from backend.app.schemas.store_export import (
     StoreExportBatchResponse,
 )
 from backend.app.services.storage import StorageService, get_storage_service
+from backend.app.services.synthetic_mobile import (
+    SyntheticMobileConfigError,
+    validate_synthetic_mobile_config,
+)
 
 logger = logging.getLogger("invoice_automation.store_exporter")
 
@@ -211,9 +215,35 @@ class StoreExcelExporter:
         eligible_count = 0
         blocked_count = 0
 
+        # Check synthetic mobile configuration once for the preview
+        synthetic_range = None
+        synthetic_config_error: Optional[str] = None
+        try:
+            synthetic_range = validate_synthetic_mobile_config()
+        except SyntheticMobileConfigError as e:
+            synthetic_config_error = str(e)
+
         for s in stores:
             selected_inv = invoice_selections.get(s.id)
             is_valid, issues, resolved_link = validate_store_for_export(s, selected_inv)
+
+            # Every exported supplier must already have a valid 10-digit mobile_no
+            # (ocr_extracted, manual, or synthetic_placeholder assigned during extraction).
+            if not s.mobile_no or not str(s.mobile_no).strip():
+                if synthetic_config_error:
+                    is_valid = False
+                    issues.append(f"Synthetic mobile config error: {synthetic_config_error}")
+                elif synthetic_range is None:
+                    is_valid = False
+                    issues.append(
+                        "Missing Mobile No.: automatic synthetic allocation is disabled "
+                        "(set SYNTHETIC_MOBILE_START and SYNTHETIC_MOBILE_END or enter manually)."
+                    )
+                else:
+                    is_valid = False
+                    issues.append(
+                        "Missing Mobile No.: re-extract invoice or enter a 10-digit mobile number manually."
+                    )
 
             if is_valid:
                 eligible_count += 1
@@ -294,12 +324,35 @@ class StoreExcelExporter:
         seen_gstins = set()
         seen_store_ids = set()
 
+        # Check synthetic config status for clear error reporting if any store lacks mobile_no
+        synthetic_range = None
+        synthetic_config_error: Optional[str] = None
+        try:
+            synthetic_range = validate_synthetic_mobile_config()
+        except SyntheticMobileConfigError as e:
+            synthetic_config_error = str(e)
+
         for s in candidates:
             if s.id in seen_store_ids:
                 continue
 
             selected_inv = invoice_selections.get(s.id)
             is_valid, issues, resolved_link = validate_store_for_export(s, selected_inv)
+
+            # Do NOT generate synthetic numbers during export; export requires an already-assigned 10-digit mobile_no.
+            if not s.mobile_no or not str(s.mobile_no).strip():
+                is_valid = False
+                if synthetic_config_error:
+                    issues.append(f"Synthetic mobile config error: {synthetic_config_error}")
+                elif synthetic_range is None:
+                    issues.append(
+                        "Missing Mobile No.: automatic synthetic allocation is disabled "
+                        "(set SYNTHETIC_MOBILE_START and SYNTHETIC_MOBILE_END or enter manually)."
+                    )
+                else:
+                    issues.append(
+                        "Missing Mobile No.: re-extract invoice or enter a 10-digit mobile number manually."
+                    )
 
             if not is_valid:
                 rejected_reasons.append(f"{s.full_name or 'Unnamed'}: {'; '.join(issues)}")

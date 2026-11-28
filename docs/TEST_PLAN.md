@@ -154,3 +154,13 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
 - Repeated deletion requests return `404` safely.
 - Simulated DB failure rolls back the transaction cleanly, preserving all DB records and the physical PDF file.
 - Re-uploading a new invoice for a previously deleted/archived supplier creates a fresh active `Store` record cleanly.
+
+
+---
+
+## Synthetic Mobile Identifier Test Coverage (`tests/test_synthetic_mobile.py`)
+- Configuration disabled by default; validation of allowed first digits (`1–5`), rejection of `6–9`/`0`, non-10-digit bounds, inverted ranges, and partial configuration.
+- Missing configuration blocks export of suppliers lacking `mobile_no` with HTTP 422 while allowing exports of suppliers that already have actual `mobile_no`.
+- Sequential allocation, collision avoidance against pre-existing actual/manual numbers, persistence across repeated exports, and `@` text formatting in `cust.xlsx`.
+- Concurrency test (`ThreadPoolExecutor`) verifying 10 parallel allocations produce 10 unique sequential 10-digit identifiers starting with `1–5`.
+- Manual replacement and OCR replacement permanently retire the old synthetic identifier (`status='retired'`), prevent reuse, and leave previous export workbooks unchanged.

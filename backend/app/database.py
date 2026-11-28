@@ -74,6 +74,22 @@ def cleanup_store_invoice_links(bind) -> None:
                 connection.execute(
                     text("ALTER TABLE stores ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT 1")
                 )
+            if "mobile_source" not in columns:
+                connection.execute(
+                    text("ALTER TABLE stores ADD COLUMN mobile_source VARCHAR(30) NOT NULL DEFAULT 'none'")
+                )
+                connection.execute(
+                    text(
+                        """
+                        UPDATE stores
+                        SET mobile_source = CASE
+                            WHEN is_manually_edited = 1 THEN 'manual'
+                            ELSE 'ocr_extracted'
+                        END
+                        WHERE mobile_no IS NOT NULL AND TRIM(mobile_no) != ''
+                        """
+                    )
+                )
 
         if "store_invoice_links" in tables:
             connection.execute(
@@ -121,6 +137,60 @@ def cleanup_store_invoice_links(bind) -> None:
                             """
                         )
                     )
+
+
+def backfill_missing_synthetic_mobiles(bind) -> int:
+    """If synthetic mobile range is configured, allocate placeholders for active stores missing mobile numbers.
+
+    Returns the count of stores backfilled.
+    """
+    from backend.app.services.synthetic_mobile import (
+        validate_synthetic_mobile_config,
+        allocate_synthetic_mobile_for_store,
+    )
+    from backend.app.models.store import Store
+
+    try:
+        cfg = validate_synthetic_mobile_config()
+    except Exception:
+        return 0
+
+    if cfg is None:
+        return 0
+
+    session = Session(bind=bind)
+    try:
+        stores = (
+            session.query(Store)
+            .filter(
+                Store.is_active.is_(True),
+                (Store.mobile_no.is_(None) | (Store.mobile_no == "")),
+            )
+            .order_by(Store.created_at.asc())
+            .all()
+        )
+        if not stores:
+            return 0
+
+        count = 0
+        for s in stores:
+            allocate_synthetic_mobile_for_store(session, s)
+            count += 1
+        session.commit()
+        import logging
+        logging.getLogger("invoice_automation").info(
+            "Backfilled synthetic mobile numbers for %d active store(s)", count
+        )
+        return count
+    except Exception as e:
+        session.rollback()
+        import logging
+        logging.getLogger("invoice_automation").warning(
+            "Could not backfill synthetic mobile numbers on startup: %s", e
+        )
+        return 0
+    finally:
+        session.close()
 
 
 def get_db() -> Generator[Session, None, None]:

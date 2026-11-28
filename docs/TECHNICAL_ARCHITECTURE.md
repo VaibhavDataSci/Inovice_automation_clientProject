@@ -410,3 +410,18 @@ def validate_store_record(store: Store) -> Dict[str, Any]:
   - `App.tsx` increments a `dataVersion` counter on every invoice list refresh and passes it to `ExportDashboard`, `StoreWorkspace`, and `StoreExportDashboard`.
   - `ExportDashboard` prunes deleted invoice IDs from `selectedInvoiceIds` and re-fetches `/api/export/preview` automatically.
   - `StoreWorkspace` and `StoreExportDashboard` refresh active store lists, status counters, selected store detail panels, and export previews immediately without requiring a browser reload.
+
+
+---
+
+## 17. Synthetic Mobile Identifier Allocator (`backend/app/services/synthetic_mobile.py`)
+
+- **Configuration (`backend/app/config.py`)**:
+  - `SYNTHETIC_MOBILE_PREFIXES` (default `"1,2,3,4,5"`, strictly validated subset of `1..5`).
+  - `SYNTHETIC_MOBILE_START` and `SYNTHETIC_MOBILE_END` (default `None`, disabled until configured; validated as 10-digit strings starting with allowed prefixes and not overlapping disallowed prefixes).
+- **Database Schema (`backend/app/models/store.py`)**:
+  - `stores.mobile_source`: `'ocr_extracted' | 'manual' | 'synthetic_placeholder' | 'none'`.
+  - `synthetic_mobile_allocations`: `mobile_no` (PK), `store_id` (`FK stores.id ON DELETE SET NULL`), `status` (`'active' | 'retired'`), `created_at`, `retired_at`.
+- **Concurrency Safety**:
+  - Uses `_ALLOCATION_LOCK` (`threading.Lock()`) plus DB primary-key enforcement and nested savepoints (`db.begin_nested()`) to guarantee zero duplicate allocations under concurrent requests.
+  - Collision checks scan both `stores.mobile_no` (active & archived) and `synthetic_mobile_allocations.mobile_no` (active & retired).

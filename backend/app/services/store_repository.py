@@ -21,6 +21,13 @@ from backend.app.models.invoice import Invoice
 from backend.app.models.store import Store, StoreInvoiceLink
 from backend.app.models.store_export import StoreExportItem
 from backend.app.services.ocr.base import ExtractedStoreData
+from backend.app.services.synthetic_mobile import (
+    SyntheticMobileConfigError,
+    SyntheticMobileExhaustedError,
+    allocate_synthetic_mobile_for_store,
+    retire_synthetic_mobile,
+    validate_synthetic_mobile_config,
+)
 
 logger = logging.getLogger("invoice_automation.store_repo")
 
@@ -207,6 +214,7 @@ class StoreRepository:
                 email_id=extracted.email_id,
                 phone_no=extracted.phone_no,
                 mobile_no=extracted.mobile_no,
+                mobile_source="ocr_extracted" if extracted.mobile_no else "none",
                 pan_no=pan,
                 pan_source=extracted.pan_source,
                 gstin=gstin,
@@ -230,6 +238,24 @@ class StoreRepository:
             else:
                 # Even for manually-edited stores: fill blanks that operator hasn't touched
                 self._fill_missing_fields(store, extracted, skip_non_null=True)
+
+        # --- Allocate synthetic mobile during extraction if still missing (after dedup, before approval) ---
+        if not store.mobile_no or not str(store.mobile_no).strip():
+            try:
+                if validate_synthetic_mobile_config() is not None:
+                    allocate_synthetic_mobile_for_store(self.db, store)
+                else:
+                    logger.warning(
+                        "Store %s (%s) has no Mobile No. and synthetic mobile range is not configured.",
+                        store.id,
+                        store.full_name,
+                    )
+            except (SyntheticMobileConfigError, SyntheticMobileExhaustedError) as exc:
+                logger.warning(
+                    "Could not allocate synthetic mobile for Store %s during extraction: %s",
+                    store.id,
+                    exc,
+                )
 
         # --- Link this invoice to the store (idempotent) ---
         incoming_inv = self.db.query(Invoice).filter_by(id=invoice_id).first()
@@ -288,11 +314,22 @@ class StoreRepository:
             "pin": extracted.pin,
             "email_id": extracted.email_id,
             "phone_no": extracted.phone_no,
-            "mobile_no": extracted.mobile_no,
         }
         for attr, val in field_map.items():
             if val and (not skip_non_null or not getattr(store, attr)):
                 setattr(store, attr, val)
+
+        # Actual OCR-extracted mobile takes priority over blank or synthetic placeholder
+        # but never overwrites an existing real (ocr_extracted or manual) mobile number.
+        if extracted.mobile_no:
+            current_source = getattr(store, "mobile_source", "none")
+            if current_source == "synthetic_placeholder" and store.mobile_no:
+                retire_synthetic_mobile(self.db, store.mobile_no, "replaced_by_ocr")
+                store.mobile_no = extracted.mobile_no
+                store.mobile_source = "ocr_extracted"
+            elif not store.mobile_no:
+                store.mobile_no = extracted.mobile_no
+                store.mobile_source = "ocr_extracted"
 
         country_source = store.country_source or "none"
         if extracted.country and (
@@ -341,6 +378,19 @@ class StoreRepository:
         }
         for field, val in updates.items():
             if field in allowed:
+                if field == "mobile_no":
+                    old_mobile = store.mobile_no
+                    old_source = getattr(store, "mobile_source", "none")
+                    clean_mobile = val.strip() if isinstance(val, str) else val
+                    if old_source == "synthetic_placeholder" and old_mobile and clean_mobile != old_mobile:
+                        retire_synthetic_mobile(self.db, old_mobile, "replaced_by_manual")
+                    store.mobile_no = clean_mobile or None
+                    store.mobile_source = "manual" if clean_mobile else "none"
+                    confidences = dict(store.field_confidences or {})
+                    confidences.pop("mobile_no", None)
+                    store.field_confidences = confidences
+                    continue
+
                 setattr(store, field, val)
                 if field == "country":
                     store.country_source = "manual" if val else "none"
@@ -383,6 +433,8 @@ class StoreRepository:
     # -----------------------------------------------------------------------
 
     def delete_store(self, store: Store) -> None:
+        if getattr(store, "mobile_source", "none") == "synthetic_placeholder" and store.mobile_no:
+            retire_synthetic_mobile(self.db, store.mobile_no, "store_deleted")
         has_export_history = (
             self.db.query(StoreExportItem).filter_by(store_id=store.id).count() > 0
         )
@@ -437,6 +489,8 @@ class StoreRepository:
             )
 
             if not remaining_links:
+                if getattr(store, "mobile_source", "none") == "synthetic_placeholder" and store.mobile_no:
+                    retire_synthetic_mobile(self.db, store.mobile_no, "last_invoice_deleted")
                 has_export_history = (
                     self.db.query(StoreExportItem).filter_by(store_id=store_id).count() > 0
                 )

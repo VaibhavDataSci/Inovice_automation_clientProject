@@ -104,6 +104,9 @@ class Store(Base):
     # Country provenance: "extracted" | "defaulted" | "manual" | "none"
     country_source = Column(String(20), nullable=True, default="none")
 
+    # Mobile provenance: "ocr_extracted" | "manual" | "synthetic_placeholder" | "none"
+    mobile_source = Column(String(30), nullable=False, default="none", server_default="none")
+
     # Normalised name for similarity matching (uppercase, stripped)
     normalized_name = Column(String(50), nullable=True, index=True)
 
@@ -209,3 +212,23 @@ class StoreInvoiceLink(Base):
             f"<StoreInvoiceLink store={self.store_id} invoice={self.invoice_id} "
             f"no={self.invoice_number}>"
         )
+
+
+class SyntheticMobileAllocation(Base):
+    """Permanent registry of allocated and retired 10-digit synthetic mobile identifiers.
+
+    - Enforces database-level uniqueness via PRIMARY KEY on mobile_no.
+    - Tracks active vs. retired status so a replaced synthetic identifier is never reused.
+    """
+
+    __tablename__ = "synthetic_mobile_allocations"
+
+    mobile_no = Column(String(10), primary_key=True)
+    store_id = Column(String(36), ForeignKey("stores.id", ondelete="SET NULL"), nullable=True, index=True)
+    # "active" | "retired"
+    status = Column(String(20), nullable=False, default="active", index=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    retired_at = Column(DateTime, nullable=True)
+
+    def __repr__(self) -> str:
+        return f"<SyntheticMobileAllocation mobile={self.mobile_no} store={self.store_id} status={self.status}>"

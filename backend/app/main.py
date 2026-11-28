@@ -6,7 +6,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from backend.app.config import get_settings
-from backend.app.database import engine, Base, migrate_store_country_defaults, cleanup_store_invoice_links
+from backend.app.database import (
+    engine,
+    Base,
+    migrate_store_country_defaults,
+    cleanup_store_invoice_links,
+    backfill_missing_synthetic_mobiles,
+)
 import backend.app.models  # Ensure all SQLAlchemy models are registered
 from backend.app.services.storage import get_storage_service
 from backend.app.api.routes.health import router as health_router
@@ -32,6 +38,7 @@ async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
     migrate_store_country_defaults(engine)
     cleanup_store_invoice_links(engine)
+    backfill_missing_synthetic_mobiles(engine)
 
     # 2. Ensure durable storage directories exist
     logger.info("Initializing persistent storage service (%s)...", settings.storage_backend)

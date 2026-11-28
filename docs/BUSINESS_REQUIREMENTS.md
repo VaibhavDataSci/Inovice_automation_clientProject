@@ -162,3 +162,13 @@ Both tracks share the same upload interface, PDF storage, deduplication, and OCR
   1. Deleting an invoice removes all associated `ProductRow` and `StoreInvoiceLink` records within one database transaction.
   2. Multi-invoice suppliers retain their `Store` record and remaining associations; if the primary invoice is deleted, the earliest remaining association (`linked_at` ascending) becomes primary and updates `default_document_no`/`default_document_type`.
   3. When a supplier's last active invoice is deleted, the supplier is removed from active Store Details (hard-deleted if never exported, or archived via `is_active = False` if referenced by historical `StoreExportItem` audit records).
+
+
+---
+
+## 10. Unique Synthetic Mobile Identifier Generation (`cust.xlsx` Export)
+
+- **Priority**: Actual `ocr_extracted` and `manual` 10-digit mobile numbers always take priority and are never overwritten by synthetic identifiers.
+- **Numbering Convention**: Synthetic 10-digit identifiers are allocated **sequentially** within a client-approved range (`SYNTHETIC_MOBILE_START` to `SYNTHETIC_MOBILE_END`) and may start **only** with `1`, `2`, `3`, `4`, or `5` (never `6`, `7`, `8`, `9`, or `0`).
+- **Disabled by Default**: Configuration is disabled until the client sets `SYNTHETIC_MOBILE_START` and `SYNTHETIC_MOBILE_END`. If an export includes any supplier missing a mobile number while unconfigured, the export is blocked with a configuration error. Exports where all selected suppliers already have valid 10-digit mobile numbers proceed normally.
+- **Persistence & Permanent Retirement**: Assigned synthetic identifiers are persisted on `stores.mobile_no` (`mobile_source = 'synthetic_placeholder'`) and `synthetic_mobile_allocations`, reused across subsequent exports, and permanently retired (never reused) if replaced by a manual or OCR-extracted number.

@@ -12,6 +12,7 @@ Endpoints:
 
 import logging
 from datetime import timezone
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
@@ -28,6 +29,10 @@ from backend.app.services.store_repository import (
     StoreRepository,
     compute_validation_statuses,
     validate_store_for_approval,
+)
+from backend.app.services.synthetic_mobile import (
+    SyntheticMobileConfigError,
+    validate_synthetic_mobile_config,
 )
 
 logger = logging.getLogger("invoice_automation.stores")
@@ -49,6 +54,23 @@ def _build_response(store: Store) -> StoreResponse:
     """Build StoreResponse with computed validation_statuses and blocking_fields."""
     val_statuses = compute_validation_statuses(store)
     blocking = validate_store_for_approval(store)
+
+    mobile_config_warning: Optional[str] = None
+    if not store.mobile_no or not str(store.mobile_no).strip():
+        try:
+            cfg = validate_synthetic_mobile_config()
+            if cfg is None:
+                mobile_config_warning = (
+                    "Automatic synthetic mobile allocation is disabled "
+                    "(SYNTHETIC_MOBILE_START / SYNTHETIC_MOBILE_END not configured). "
+                    "Configure an approved range or enter a 10-digit mobile number manually."
+                )
+            else:
+                mobile_config_warning = (
+                    "Mobile number not assigned. Re-extract invoice or enter a 10-digit mobile number manually."
+                )
+        except SyntheticMobileConfigError as exc:
+            mobile_config_warning = f"Synthetic mobile configuration error: {exc}"
 
     # Build linked_invoices from ORM relationship
     links = []
@@ -82,6 +104,7 @@ def _build_response(store: Store) -> StoreResponse:
         "pan_no": store.pan_no,
         "pan_source": store.pan_source,
         "country_source": getattr(store, "country_source", None),
+        "mobile_source": getattr(store, "mobile_source", "none"),
         "gstin": store.gstin,
         "default_document_type": store.default_document_type,
         "default_document_no": store.default_document_no,
@@ -96,6 +119,7 @@ def _build_response(store: Store) -> StoreResponse:
         "is_manually_edited": store.is_manually_edited,
         "validation_statuses": val_statuses,
         "blocking_fields": blocking,
+        "mobile_config_warning": mobile_config_warning,
         "field_confidences": store.field_confidences or {},
         "raw_header_text": store.raw_header_text,
         "linked_invoices": links,

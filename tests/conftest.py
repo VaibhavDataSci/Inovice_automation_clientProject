@@ -9,6 +9,16 @@ from backend.app.database import Base, get_db
 from backend.app.main import app
 from backend.app.services.storage import LocalStorageService
 import backend.app.services.storage as storage_module
+from backend.app.config import get_settings
+
+
+@pytest.fixture(autouse=True)
+def default_test_settings(monkeypatch):
+    """Ensure tests run with clean default settings unless explicitly monkeypatched."""
+    settings = get_settings()
+    monkeypatch.setattr(settings, "synthetic_mobile_start", None)
+    monkeypatch.setattr(settings, "synthetic_mobile_end", None)
+    monkeypatch.setattr(settings, "synthetic_mobile_prefixes", "1,2,3,4,5")
 
 
 @pytest.fixture(scope="session")

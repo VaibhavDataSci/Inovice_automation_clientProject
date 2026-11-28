@@ -153,6 +153,48 @@ function PanProvenanceBadge({ source }: { source: string }) {
 }
 
 // ---------------------------------------------------------------------------
+// Mobile Provenance Badge
+// ---------------------------------------------------------------------------
+
+function MobileProvenanceBadge({ source }: { source?: string }) {
+  if (source === 'ocr_extracted') {
+    return (
+      <span
+        title="Mobile number was directly extracted from supplier invoice"
+        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200"
+      >
+        <Check className="w-2.5 h-2.5" /> Extracted from invoice
+      </span>
+    );
+  }
+  if (source === 'manual') {
+    return (
+      <span
+        title="Mobile number was manually entered by operator"
+        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-200"
+      >
+        <Edit3 className="w-2.5 h-2.5" /> Manually entered
+      </span>
+    );
+  }
+  if (source === 'synthetic_placeholder') {
+    return (
+      <span
+        title="Unique 10-digit synthetic identifier assigned for ERP import uniqueness"
+        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-50 text-amber-800 border border-amber-200"
+      >
+        <AlertTriangle className="w-2.5 h-2.5" /> Synthetic placeholder
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-50 text-slate-500 border border-slate-200">
+      Not Assigned
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Editable Field Row Component
 // ---------------------------------------------------------------------------
 
@@ -311,10 +353,15 @@ function StoreCard({
           <span className="flex items-center gap-1 font-mono">
             <Phone className="w-3 h-3 text-slate-400" />
             {store.mobile_no}
+            {store.mobile_source === 'synthetic_placeholder' && (
+              <span className="font-sans text-[10px] px-1 py-0.2 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                Synthetic
+              </span>
+            )}
           </span>
         ) : (
-          <span className="flex items-center gap-1 text-slate-400">
-            <Phone className="w-3 h-3" /> Mobile: N/A
+          <span className="flex items-center gap-1 text-amber-700">
+            <Phone className="w-3 h-3" /> {store.mobile_config_warning ? 'Config needed' : 'Mobile: N/A'}
           </span>
         )}
 
@@ -951,9 +998,12 @@ function StoreDetailPanel({
 
         {/* Section 4: Contact Information */}
         <div>
-          <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-3">
-            Contact Details
-          </h3>
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+              Contact Details
+            </h3>
+            <MobileProvenanceBadge source={store.mobile_source} />
+          </div>
           <div className="space-y-3">
             <EditableField
               field="mobile_no"
@@ -966,8 +1016,25 @@ function StoreDetailPanel({
               isMandatory={false}
               maxLength={10}
               placeholder="10-digit mobile number (optional)"
-              hint="Optional. If entered, must be exactly 10 digits."
+              hint={
+                store.mobile_source === 'synthetic_placeholder'
+                  ? 'Synthetic placeholder assigned during extraction. You may replace it with an actual 10-digit mobile number anytime.'
+                  : store.mobile_source === 'ocr_extracted'
+                    ? 'Extracted from supplier invoice.'
+                    : store.mobile_source === 'manual'
+                      ? 'Manually entered by operator.'
+                      : 'Optional for approval. Export requires a 10-digit mobile or configured synthetic range.'
+              }
             />
+            {store.mobile_config_warning && !store.mobile_no && (
+              <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">Synthetic Mobile Configuration Required</p>
+                  <p className="mt-0.5 text-[11px]">{store.mobile_config_warning}</p>
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <EditableField

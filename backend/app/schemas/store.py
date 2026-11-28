@@ -41,6 +41,7 @@ class StoreResponse(BaseModel):
     pan_no: Optional[str] = None
     pan_source: str = "none"
     country_source: Optional[str] = None
+    mobile_source: str = "none"
     gstin: Optional[str] = None
     default_document_type: Optional[str] = None
     default_document_no: Optional[str] = None
@@ -58,6 +59,7 @@ class StoreResponse(BaseModel):
     # Validation helpers for the UI
     validation_statuses: Dict[str, str] = Field(default_factory=dict)
     blocking_fields: List[str] = Field(default_factory=list)
+    mobile_config_warning: Optional[str] = None
 
     # Extraction confidence and raw OCR header text
     field_confidences: Dict[str, str] = Field(default_factory=dict)

@@ -1,6 +1,9 @@
 from functools import lru_cache
-from typing import List
+from pathlib import Path
+from typing import List, Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 
 
 class Settings(BaseSettings):
@@ -29,8 +32,13 @@ class Settings(BaseSettings):
     local_storage_dir: str = "./data/storage"
     max_upload_size_bytes: int = 25 * 1024 * 1024  # 25 MB default limit
 
+    # Synthetic mobile placeholder configuration (disabled until client configures approved range)
+    synthetic_mobile_prefixes: str = "1,2,3,4,5"
+    synthetic_mobile_start: Optional[str] = None
+    synthetic_mobile_end: Optional[str] = None
+
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(str(ROOT_DIR / ".env"), ".env", "../.env"),
         env_file_encoding="utf-8",
         extra="ignore"
     )
@@ -39,4 +47,10 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+def clear_settings_cache() -> None:
+    """Clear cached settings instance so environment and .env changes take effect."""
+    get_settings.cache_clear()
+
 

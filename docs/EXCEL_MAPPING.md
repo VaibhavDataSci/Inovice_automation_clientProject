@@ -93,3 +93,10 @@ This document defines the field-level transformation contracts for the two indep
 4. **Phase 5 Implementation Status**:
    - The 18-column `cust.xlsx` mapping is **Fully Implemented and Verified** in Phase 5 via `StoreExcelExporter` (`backend/app/services/store_excel_exporter.py`).
    - Verified by Store export tests confirming column headers, sheet name `Client Import`, cell types, blank optional Mobile No, and absence of string `"None"`.
+
+
+---
+
+## Synthetic Mobile Identifier Mapping (`cust.xlsx`, Column I / `Mobile No*`)
+- When `Store.mobile_no` is populated (`ocr_extracted`, `manual`, or persisted `synthetic_placeholder`), its exact 10-digit string is written to Column I (`Mobile No*`) with Excel text formatting (`number_format = "@"`), preserving any leading zeros.
+- When `Store.mobile_no` is blank during Store Excel export, `StoreExcelExporter` invokes `allocate_synthetic_mobile_for_store()` (sequentially allocating from `SYNTHETIC_MOBILE_START`..`SYNTHETIC_MOBILE_END`, starting only with `1–5`) before writing Column I. If no range is configured, export is blocked with HTTP 422.

@@ -386,7 +386,12 @@ class TestMultiStoreExport:
         assert ws.max_row == 2  # exactly 1 data row
         wb.close()
 
-    def test_blank_and_leading_zero_mobile_export_as_text(self, test_db_session, test_storage):
+    def test_blank_and_leading_zero_mobile_export_as_text(self, test_db_session, test_storage, monkeypatch):
+        from backend.app.config import get_settings
+        settings = get_settings()
+        monkeypatch.setattr(settings, "synthetic_mobile_start", "1000000001")
+        monkeypatch.setattr(settings, "synthetic_mobile_end", "1000000100")
+
         inv1 = _make_inv(test_db_session, "inv-mob-blank")
         inv2 = _make_inv(test_db_session, "inv-mob-zero")
         blank_store = _make_store(
@@ -405,6 +410,9 @@ class TestMultiStoreExport:
         )
         _link_invoice(test_db_session, blank_store, inv1)
         _link_invoice(test_db_session, zero_store, inv2)
+        from backend.app.services.synthetic_mobile import allocate_synthetic_mobile_for_store
+        allocate_synthetic_mobile_for_store(test_db_session, blank_store)
+        test_db_session.commit()
 
         batch = StoreExcelExporter().export_stores(
             db=test_db_session,
@@ -418,7 +426,8 @@ class TestMultiStoreExport:
         }
         blank_cell = ws.cell(rows_by_name[blank_store.full_name], 9)
         zero_cell = ws.cell(rows_by_name[zero_store.full_name], 9)
-        assert blank_cell.value is None
+        assert blank_cell.value == "1000000001"
+        assert blank_cell.data_type == "s"
         assert blank_cell.number_format == "@"
         assert zero_cell.value == "0123456789"
         assert zero_cell.data_type == "s"
@@ -470,8 +479,13 @@ class TestStoreExportAPI:
         assert resp.status_code == 422
 
     def test_add_mobile_after_export_and_keep_previous_export_immutable(
-        self, client: TestClient, test_db_session
+        self, client: TestClient, test_db_session, monkeypatch
     ):
+        from backend.app.config import get_settings
+        settings = get_settings()
+        monkeypatch.setattr(settings, "synthetic_mobile_start", "1000000001")
+        monkeypatch.setattr(settings, "synthetic_mobile_end", "1000000100")
+
         inv = _make_inv(test_db_session, "api-inv-mobile-after-export")
         store = _make_store(
             test_db_session,
@@ -480,6 +494,9 @@ class TestStoreExportAPI:
             gstin="33CCC3333C1Z3",
         )
         _link_invoice(test_db_session, store, inv, inv_no="MOBILE/001")
+        from backend.app.services.synthetic_mobile import allocate_synthetic_mobile_for_store
+        allocate_synthetic_mobile_for_store(test_db_session, store)
+        test_db_session.commit()
 
         first_response = client.post(
             "/api/export/stores/generate", json={"store_ids": [store.id]}
@@ -492,7 +509,7 @@ class TestStoreExportAPI:
 
         first_wb = openpyxl.load_workbook(io.BytesIO(first_bytes))
         first_ws = first_wb[TEMPLATE_SHEET_NAME]
-        assert first_ws.cell(2, 9).value is None
+        assert first_ws.cell(2, 9).value == "1000000001"
         first_wb.close()
 
         reopened = client.post(f"/api/stores/{store.id}/reopen")

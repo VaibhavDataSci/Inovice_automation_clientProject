@@ -112,7 +112,11 @@ def _store_payload(**kwargs) -> ExtractedStoreData:
 class TestDualTrackEndToEnd:
     """Complete end-to-end lifecycle verification covering both Track 1 and Track 2."""
 
-    def test_complete_dual_track_pipeline(self, client: TestClient, test_db_session: Session, test_storage):
+    def test_complete_dual_track_pipeline(self, client: TestClient, test_db_session: Session, test_storage, monkeypatch):
+        from backend.app.config import get_settings
+        settings = get_settings()
+        monkeypatch.setattr(settings, "synthetic_mobile_start", "1000000001")
+        monkeypatch.setattr(settings, "synthetic_mobile_end", "1000000100")
         """Test full user journey:
         Upload 1 PDF -> Ingestion & Storage -> Both Workflows Seeded ->
         Product Review/Approval -> Store Review/Approval ->
@@ -172,6 +176,8 @@ class TestDualTrackEndToEnd:
         )
         test_db_session.add(store)
         test_db_session.flush()
+        from backend.app.services.synthetic_mobile import allocate_synthetic_mobile_for_store
+        allocate_synthetic_mobile_for_store(test_db_session, store)
 
         link = StoreInvoiceLink(
             store_id=store.id,
@@ -247,7 +253,7 @@ class TestDualTrackEndToEnd:
         assert ws_store.cell(2, 1).value == "Krishna Enterprises"
         assert ws_store.cell(2, 4).value == "Tamil Nadu"
         assert ws_store.cell(2, 5).value == "India"
-        assert ws_store.cell(2, 9).value is None
+        assert ws_store.cell(2, 9).value == "1000000001"
         assert ws_store.cell(2, 11).value == "33ALLPD1123F1ZT"
         assert ws_store.cell(2, 13).value == "KE/2026/001"
 
@@ -484,6 +490,8 @@ class TestExcelNumberFormattingAndLeadingZeroPreservation:
         )
         test_db_session.add(store)
         test_db_session.flush()
+        from backend.app.services.synthetic_mobile import allocate_synthetic_mobile_for_store
+        allocate_synthetic_mobile_for_store(test_db_session, store)
 
         link = StoreInvoiceLink(
             store_id=store.id,
@@ -571,6 +579,8 @@ class TestExcelNumberFormattingAndLeadingZeroPreservation:
         )
         test_db_session.add(store)
         test_db_session.flush()
+        from backend.app.services.synthetic_mobile import allocate_synthetic_mobile_for_store
+        allocate_synthetic_mobile_for_store(test_db_session, store)
 
         link = StoreInvoiceLink(store_id=store.id, invoice_id=inv.id, invoice_number="INV/01", is_primary=True)
         test_db_session.add(link)
@@ -642,8 +652,12 @@ class TestFailureAndRecoveryScenarios:
         assert resp.status_code == 422
         assert "No eligible approved store records" in resp.json()["detail"]
 
-    def test_incomplete_supplier_profile_export_eligible_without_mobile(self, client: TestClient, test_db_session: Session):
-        """Store approved but missing Mobile No should now be eligible for export (mobile is optional)."""
+    def test_incomplete_supplier_profile_export_eligible_without_mobile(self, client: TestClient, test_db_session: Session, monkeypatch):
+        """Store approved without Mobile No requires configured synthetic range on export."""
+        from backend.app.config import get_settings
+        settings = get_settings()
+        monkeypatch.setattr(settings, "synthetic_mobile_start", "1000000001")
+        monkeypatch.setattr(settings, "synthetic_mobile_end", "1000000100")
         now = datetime.now(timezone.utc)
         s = Store(
             id="store_incomp_test",
@@ -658,6 +672,8 @@ class TestFailureAndRecoveryScenarios:
         )
         test_db_session.add(s)
         test_db_session.flush()
+        from backend.app.services.synthetic_mobile import allocate_synthetic_mobile_for_store
+        allocate_synthetic_mobile_for_store(test_db_session, s)
 
         inv = _make_inv(test_db_session, "inv_incomp_link")
         link = StoreInvoiceLink(

@@ -225,6 +225,7 @@ export interface Store {
   pan_no?: string | null;
   pan_source: string;
   country_source?: string | null;
+  mobile_source?: string;
   gstin?: string | null;
   default_document_type?: string | null;
   default_document_no?: string | null;
@@ -239,6 +240,7 @@ export interface Store {
   is_manually_edited: boolean;
   validation_statuses: Record<string, string>;
   blocking_fields: string[];
+  mobile_config_warning?: string | null;
   field_confidences?: Record<string, string>;
   raw_header_text?: string | null;
   linked_invoices: StoreInvoiceLink[];

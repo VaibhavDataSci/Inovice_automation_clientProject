@@ -241,3 +241,20 @@ To guarantee data quality in your business software, **no unapproved record can 
 - If a supplier still has other uploaded invoices, the supplier profile remains active with its remaining invoices (and automatically promotes another invoice as the export reference if the primary invoice was deleted).
 - If the deleted invoice was the supplier's last remaining invoice, the supplier is automatically removed from the active **Store Details** workspace and status counters.
 - **Export History**: Previously generated Product and Store Excel workbooks under **Export History** are never deleted or modified when a source invoice is deleted, and remain downloadable for audit purposes.
+
+
+---
+
+## 11. Synthetic Mobile Number Configuration (`cust.xlsx`)
+- **Why**: The ERP `Client Import` (`cust.xlsx`) format requires a unique 10-digit Mobile No per supplier.
+- **How to Enable**: Set the approved 10-digit sequential range in `.env` (starting only with digits `1`, `2`, `3`, `4`, or `5`):
+  ```env
+  SYNTHETIC_MOBILE_PREFIXES=1,2,3,4,5
+  SYNTHETIC_MOBILE_START=1000000001
+  SYNTHETIC_MOBILE_END=1000099999
+  ```
+- **Behaviour**:
+  - Suppliers with OCR-extracted or manually entered mobile numbers always keep their real numbers.
+  - Suppliers missing a mobile number are assigned a persistent sequential synthetic identifier during Excel export only when the range above is configured; otherwise export is blocked with a configuration error.
+  - In **Store Details**, synthetic identifiers are clearly labelled as `Synthetic Placeholder` and can be replaced with an actual 10-digit mobile number at any time (retiring the old placeholder permanently).
+  - **Limitation**: Synthetic identifiers are non-real placeholder IDs for ERP import uniqueness only and must not be used for SMS/WhatsApp/phone outreach.
