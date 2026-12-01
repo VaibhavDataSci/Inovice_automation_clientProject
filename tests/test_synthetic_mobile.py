@@ -430,7 +430,7 @@ class TestSyntheticMobileAllocationAndExport:
         self, client: TestClient, test_db_session, monkeypatch
     ):
         """Verify:
-        - Backfill allocates missing numbers for active suppliers.
+        - Backfill allocates missing numbers for 3 active suppliers without mobile numbers.
         - Repeated backfill/startup does not change existing assignments (0 new allocations).
         - Actual OCR and manual numbers are completely untouched.
         - Export reuses existing assignments.
@@ -507,6 +507,7 @@ class TestSyntheticMobileAllocationAndExport:
 
         # Repeated export reuses exact same numbers
         resp_exp2 = client.post("/api/export/stores/generate", json={"store_ids": [s1.id, s2.id, s3.id]})
+        assert resp_exp2.status_code == 201
         batch2 = resp_exp2.json()
         dl2 = client.get(batch2["download_url"])
         wb2 = openpyxl.load_workbook(io.BytesIO(dl2.content))

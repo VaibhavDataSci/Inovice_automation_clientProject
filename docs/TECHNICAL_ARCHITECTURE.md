@@ -44,9 +44,10 @@ graph TD
 
 ## 3. Track 1: Product Details Subsystem (Operational Baseline)
 
-- **Database Model**: `ProductRow` linked to `Invoice` via foreign key `invoice_id`.
-- **Validation Engine**: `validation_service.py` evaluates purchase price formula ($\text{taxable} / \text{qty}$), GST slab normalization, and manual field completion (`Brand`, `Group`, `Sale Price`).
-- **Review Workspace**: `ReviewWorkspace.tsx` provides side-by-side PDF preview, page jump anchoring, inline cell editing, and per-row approval.
+- **Database Model**: `ProductRow` linked to `Invoice` via foreign key `invoice_id`. Tracks `raw_taxable_amount`, `raw_net_amount`, `tax_treatment` (`taxable_excl_gst` | `net_incl_gst` | `ambiguous`), `gst_included_in_amount`, `purchase_price_source`, `sale_price_source`, `pricing_confidence`, and `pricing_breakdown` (JSON).
+- **Pricing Engine**: `pricing_service.py` computes GST-inclusive `Purchase Price` (2 decimals, `ROUND_HALF_UP`) using $(\text{taxable} \times (1 + \text{gst}/100)) / \text{qty}$ or $\text{net\_amount} / \text{qty}$ without double-taxing, and auto-populates `Sale Price = Purchase Price × 1.20`. Missing/ambiguous tax evidence never assumes 18% GST and flags the row (`needs_review`).
+- **Validation Engine**: `validation_service.py` cross-checks GST-inclusive Purchase Price, GST slab normalization, and manual field completion (`Brand`, `Group`, `Sale Price`).
+- **Review Workspace**: `ReviewWorkspace.tsx` and `ExpandedProductEditor.tsx` provide side-by-side PDF preview, page jump anchoring, inline/expanded cell editing, live GST-inclusive pricing breakdown cards, `Auto` vs `Manual` provenance badges, and per-row approval. Manual price overrides are never overwritten silently.
 - **Approval Gating**: `POST /api/invoices/{id}/products/{row_id}/approve` blocks approval if any mandatory field is missing.
 - **Excel Export Engine**: `excel_exporter.py` clones `reference/Product_Master_Data.xlsx`, verifies sheet `Item Import` and 29 columns, deletes 992 sample rows, and writes approved product rows.
 

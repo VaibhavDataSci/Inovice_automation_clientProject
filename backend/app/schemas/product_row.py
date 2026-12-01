@@ -48,7 +48,14 @@ class ProductRowResponse(BaseModel):
     raw_discount_percent: Optional[float] = None
     raw_discount_amount: Optional[float] = None
     raw_taxable_amount: Optional[float] = None
+    raw_net_amount: Optional[float] = None
     raw_gst_rate: Optional[float] = None
+    tax_treatment: Optional[str] = None
+    gst_included_in_amount: bool = False
+    purchase_price_source: str = "auto_calculated"
+    sale_price_source: str = "auto_calculated"
+    pricing_confidence: str = "uncertain"
+    pricing_breakdown: Optional[Dict[str, Any]] = None
     review_status: str = "pending"
     is_approved: bool = False
     validation_warnings: Optional[List[str]] = None
@@ -89,10 +96,16 @@ class ProductRowUpdate(BaseModel):
     purchase_price: Optional[float] = None
     gst_rate: Optional[float] = None
     raw_taxable_amount: Optional[float] = None
+    raw_net_amount: Optional[float] = None
+    tax_treatment: Optional[str] = None
     brand: Optional[str] = None
     group_name: Optional[str] = None
     sale_price: Optional[float] = None
     type: Optional[str] = None
+    recalculate_prices: Optional[bool] = Field(
+        None,
+        description="If true, resets manual price overrides and recalculates Purchase Price and Sale Price automatically.",
+    )
     # Additional optional 29-col fields that users may fill in
     item_code: Optional[str] = None
     print_name: Optional[str] = None
@@ -112,6 +125,8 @@ class ManualProductRowCreate(BaseModel):
     purchase_price: Optional[float] = None
     gst_rate: Optional[float] = None
     raw_taxable_amount: Optional[float] = None
+    raw_net_amount: Optional[float] = None
+    tax_treatment: Optional[str] = None
     brand: Optional[str] = None
     group_name: Optional[str] = None
     sale_price: Optional[float] = None

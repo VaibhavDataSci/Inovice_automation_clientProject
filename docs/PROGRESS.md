@@ -3,15 +3,15 @@
 The coding agent must update this file at the end of every work session. Do not claim completion without test evidence.
 
 ## Current status
-- **Active Module**: Store Details Extraction Module (Track 2)
-- **Current Phase**: Final Review — Synthetic Mobile Allocation Lifecycle (**COMPLETED**)
+- **Active Module**: Product Details Extraction Module (Track 1)
+- **Current Phase**: Change Request — GST-Inclusive Purchase Price & Automatic 20% Sale Price Calculation (**COMPLETED**)
 - **Baseline Status**:
-  - **Track 1 (Product Details Extraction)**: Fully operational and untouched. Dual editing modes (`ReviewWorkspace.tsx` + `ExpandedProductEditor.tsx`), 29-column `Item Import` Excel export active.
-  - **Track 2 (Store Details Extraction)**: Fully operational. Allocation side-effects completely eliminated from read operations (`GET /api/stores`, `GET /api/stores/{id}`, and `/api/export/stores/preview` are 100% read-only). Allocation occurs exclusively during OCR extraction/ingestion (`upsert_from_extraction`) after deduplication and before human review. Startup backfill (`backfill_missing_synthetic_mobiles`) is idempotent and thread-safe, processing only active stores missing mobile numbers without touching actual OCR or manually entered numbers. Re-runs or multiple workers perform 0 duplicate allocations. Store Export Preview and Excel export (`cust.xlsx`) reuse pre-assigned numbers without generating during export.
-  - **Full test suite**: **247 tests passing (100% green)** across 12 test modules.
-  - **Frontend build**: Production build passes cleanly with 0 TypeScript errors (`tsc -b && vite build` in 1.42s).
-  - **Status**: **All Phases (0 to 6), Enhancements & Change Requests Completed**. Application is fully tested and ready for client configuration & handover.
-- **Last updated**: 2026-11-28
+  - **Track 1 (Product Details Extraction)**: Fully operational. Centralized `pricing_service.py` computes GST-inclusive unit Purchase Price (`(Taxable × (1 + GST/100)) ÷ Qty` or `Net Amt ÷ Qty` when net already includes GST, using `Decimal` `ROUND_HALF_UP` to 2 decimal places) and auto-populates `Sale Price = Purchase Price × 1.20`. Ambiguous/missing tax evidence never assumes 18% GST and flags rows (`needs_review`). `ReviewWorkspace.tsx` and `ExpandedProductEditor.tsx` show calculation breakdowns, detected GST rate, whether GST was already included, `Auto` vs `Manual` provenance badges, and preserve manual overrides across edits and OCR retries. 29-column `Item Import` export preserved intact.
+  - **Track 2 (Store Details Extraction)**: Fully operational and preserved without regressions.
+  - **Full test suite**: **268 tests passing (100% green)** across 13 test modules (including 20 dedicated tests in `tests/test_gst_pricing.py`).
+  - **Frontend build**: Production build passes cleanly with 0 TypeScript errors (`tsc -b && vite build` in 1.41s).
+  - **Status**: **All Phases (0 to 6), Enhancements & Change Requests Completed**.
+- **Last updated**: 2026-12-01
 
 ---
 
@@ -24,9 +24,10 @@ The coding agent must update this file at the end of every work session. Do not 
 - Persistent file storage with SHA-256 duplicate warning.
 
 ### Track 1: Product Details Extraction (Operational)
-- Product line items extracted with HSN, quantity, unit, taxable amount, and evidence-based GST rates.
-- Effective purchase price formula: $\text{taxable} / \text{qty}$.
-- Brand, Group, Sale Price manually entered by operator.
+- Product line items extracted with HSN, quantity, unit, taxable amount, explicit net amount (when provided), and evidence-based GST rates (never defaulting to 18%).
+- GST-inclusive Purchase Price formula: $(\text{Taxable} \times (1 + \frac{\text{GST}}{100})) / \text{Qty}$ or $\text{Net Amt} / \text{Qty}$ (when already GST-inclusive), rounded to 2 decimal places (`ROUND_HALF_UP`).
+- Automatic Sale Price formula: $\text{Purchase Price} \times 1.20$ (20% markup), editable with manual override preservation (`auto_calculated` vs `manual`).
+- Brand and Group manually entered by operator.
 - No matching against the 992 existing product records.
 - Human approval required before export.
 - Exact 29-column supplied Excel template (`Product_Master_Data.xlsx`, sheet `Item Import`).
@@ -70,6 +71,27 @@ The coding agent must update this file at the end of every work session. Do not 
 ---
 
 ## Session log
+
+### Change Request — GST-Inclusive Purchase Price & Automatic 20% Sale Price Calculation (2026-12-01)
+
+#### Features & Safeguards Delivered
+- **Centralized Pricing Engine (`backend/app/services/pricing_service.py`)**:
+  - Uses `Decimal` (`ROUND_HALF_UP` to 2 decimal places) to compute GST-inclusive Purchase Price and 20% Sale Price markup (`Purchase Price × 1.20`) per product line independently.
+  - Handles `taxable_excl_gst` (`(Taxable × (1 + GST/100)) ÷ Qty`) and `net_incl_gst` (`Net Amt ÷ Qty` without double-taxing, e.g., Shree Vari Enterprises), plus net-vs-taxable reconciliation.
+  - Missing or ambiguous tax rate/basis never assumes 18% GST and sets `purchase_price = None`, `sale_price = None`, `pricing_confidence = "uncertain"`.
+- **OCR Parser & Persistence (`parser.py`, `product_row.py`, `database.py`, `extraction_service.py`, `review.py`, `validation_service.py`)**:
+  - Fixed `_parse_shree_vari` to extract true `taxable_amount`, `net_amount` (`Net Amt`), and line-level CGST/SGST (`9% + 9% = 18%`).
+  - Enhanced `_parse_generic_table` and `_detect_page_tax_context` for generic GST-inclusive columns and multi-rate invoices.
+  - Added idempotent SQLite startup migration `migrate_product_pricing_columns` (`raw_net_amount`, `tax_treatment`, `gst_included_in_amount`, `purchase_price_source`, `sale_price_source`, `pricing_confidence`, `pricing_breakdown`).
+  - Preserves manual price overrides (`manual`) across input edits and OCR re-extraction retries, with optional explicit `recalculate_prices` reset.
+- **Product Review UI (`ReviewWorkspace.tsx`, `ExpandedProductEditor.tsx`, `types.ts`)**:
+  - Auto-populates both Purchase Price and Sale Price (`+20%`), displays calculation breakdown card, detected GST rate & tax basis badge, `Auto` vs `Manual` provenance badges, and flags uncertain rows for human verification.
+
+#### Test Results
+- **Automated Tests**: 268 passed (100% green) across 13 test modules (including 20 dedicated tests in `tests/test_gst_pricing.py` covering Krishna Woodlam, Krishna Enterprises, Shree Vari Enterprises, and Shreenathji Apex).
+- **Frontend Build**: `tsc -b && vite build` passed cleanly with 0 errors in 1.41s.
+
+---
 
 ### Change Request — Unique Synthetic Mobile Number Generation (2026-11-28)
 

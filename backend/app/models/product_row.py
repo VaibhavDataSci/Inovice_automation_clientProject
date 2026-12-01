@@ -48,10 +48,10 @@ class ProductRow(Base):
     # Col 9 (I): Opening Stock Value (Numeric)
     opening_stock_value = Column(Float, nullable=True)
 
-    # Col 10 (J): Purchase Price* (Numeric) - Effective unit purchase price before GST
+    # Col 10 (J): Purchase Price* (Numeric) - GST-inclusive unit purchase cost
     purchase_price = Column(Float, nullable=True)
 
-    # Col 11 (K): Sale Price* (Numeric) - Mandatory manual entry
+    # Col 11 (K): Sale Price* (Numeric) - Purchase Price * 1.20 or manual override
     sale_price = Column(Float, nullable=True)
 
     # Col 12 (L): Min. Sale Price (Numeric)
@@ -116,7 +116,14 @@ class ProductRow(Base):
     raw_discount_percent = Column(Float, nullable=True)
     raw_discount_amount = Column(Float, nullable=True)
     raw_taxable_amount = Column(Float, nullable=True)
+    raw_net_amount = Column(Float, nullable=True)
     raw_gst_rate = Column(Float, nullable=True)
+    tax_treatment = Column(String(40), nullable=True)  # taxable_excl_gst | net_incl_gst | ambiguous
+    gst_included_in_amount = Column(Boolean, default=False, nullable=False)
+    purchase_price_source = Column(String(30), default="auto_calculated", nullable=False)
+    sale_price_source = Column(String(30), default="auto_calculated", nullable=False)
+    pricing_confidence = Column(String(20), default="uncertain", nullable=False)
+    pricing_breakdown = Column(JSON(none_as_null=True), nullable=True)
 
     # Review, validation and human approval
     # Status: 'pending', 'needs_review', 'verified', 'rejected'

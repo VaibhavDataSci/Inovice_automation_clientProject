@@ -25,8 +25,8 @@ This document defines the field-level transformation contracts for the two indep
 | 7 | **Col G** | `Unit\n(Max. 10 Chars)` | `row.unit` | String max 10 chars (e.g. `PCS`, `MTR`, `NOS`, `BOX`) | Reviewed | Optional |
 | 8 | **Col H** | `Opening Stock\n(Max. 5 Chars)\n(Numeric)` | `row.opening_stock` | Float / Integer numeric cell; `None` (blank cell) if empty | No | Optional |
 | 9 | **Col I** | `Opening Stock Value\n(Max. 10 Chars)\n(Numeric)` | `row.opening_stock_value` | Float / Integer numeric cell; `None` (blank cell) if empty | No | Optional |
-| 10 | **Col J** | `Purchase Price*\n(Max. 10 Chars)\n(Numeric)` | `row.purchase_price` | Float numeric cell: $\text{taxable} / \text{qty}$, 2 decimals | Reviewed | **Yes** |
-| 11 | **Col K** | `Sale Price*\n(Max. 10 Chars)\n(Numeric)` | `row.sale_price` | Float numeric cell; manual operator entry, 2 decimals | **Yes (Manual)** | **Yes** |
+| 10 | **Col J** | `Purchase Price*\n(Max. 10 Chars)\n(Numeric)` | `row.purchase_price` | Float numeric cell: GST-inclusive unit cost (`(taxable × (1 + gst/100)) ÷ qty` or `net_amount ÷ qty`), 2 decimals | Auto / Reviewed | **Yes** |
+| 11 | **Col K** | `Sale Price*\n(Max. 10 Chars)\n(Numeric)` | `row.sale_price` | Float numeric cell: auto-calculated `Purchase Price × 1.20` (or manual override), 2 decimals | Auto / Editable | **Yes** |
 | 12 | **Col L** | `Min. Sale Price\n(Max. 10 Chars)\n(Numeric)` | `row.min_sale_price` | Float numeric cell; `None` (blank cell) if empty | No | Optional |
 | 13 | **Col M** | `M.R.P.\n(Max. 10 Chars)\n(Numeric)` | `row.mrp` | Float numeric cell; `None` (blank cell) if empty | No | Optional |
 | 14 | **Col N** | `HSN/SAC\n(Max. 8 Chars)\n(Numeric)` | `row.hsn_sac` | String max 8 numeric digits (e.g. `39172310`) | Reviewed | Optional |

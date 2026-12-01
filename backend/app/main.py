@@ -10,6 +10,7 @@ from backend.app.database import (
     engine,
     Base,
     migrate_store_country_defaults,
+    migrate_product_pricing_columns,
     cleanup_store_invoice_links,
     backfill_missing_synthetic_mobiles,
 )
@@ -37,6 +38,7 @@ async def lifespan(app: FastAPI):
     logger.info("Initializing database schema via SQLAlchemy...")
     Base.metadata.create_all(bind=engine)
     migrate_store_country_defaults(engine)
+    migrate_product_pricing_columns(engine)
     cleanup_store_invoice_links(engine)
     backfill_missing_synthetic_mobiles(engine)
 

@@ -83,7 +83,26 @@ export interface ProductRow {
   raw_list_price?: number | null;
   raw_discount_percent?: number | null;
   raw_taxable_amount?: number | null;
+  raw_net_amount?: number | null;
   raw_gst_rate?: number | null;
+  tax_treatment?: 'taxable_excl_gst' | 'net_incl_gst' | 'ambiguous' | string | null;
+  gst_included_in_amount?: boolean;
+  purchase_price_source?: 'auto_calculated' | 'manual' | 'uncertain' | 'missing' | string;
+  sale_price_source?: 'auto_calculated' | 'manual' | 'uncertain' | 'missing' | string;
+  pricing_confidence?: 'confident' | 'uncertain' | 'missing' | string;
+  pricing_breakdown?: {
+    formula?: string | null;
+    tax_treatment?: string;
+    gst_included_in_amount?: boolean;
+    taxable_amount?: number | null;
+    net_amount?: number | null;
+    gst_rate?: number | null;
+    quantity?: number | null;
+    purchase_price?: number | null;
+    sale_markup_percent?: number;
+    sale_price?: number | null;
+    notes?: string;
+  } | null;
   review_status: string;
   is_approved: boolean;
   validation_warnings?: string[] | null;
@@ -100,6 +119,8 @@ export interface ProductRowUpdate {
   purchase_price?: number | null;
   gst_rate?: number | string | null;
   raw_taxable_amount?: number | null;
+  raw_net_amount?: number | null;
+  tax_treatment?: string | null;
   brand?: string | null;
   group_name?: string | null;
   sale_price?: number | string | null;
@@ -108,6 +129,7 @@ export interface ProductRowUpdate {
   print_name?: string | null;
   cess_rate?: number | null;
   description?: string | null;
+  recalculate_prices?: boolean | null;
   expected_updated_at?: string | null;
 }
 
@@ -119,6 +141,8 @@ export interface ManualProductRowCreate {
   purchase_price?: number | null;
   gst_rate?: number | null;
   raw_taxable_amount?: number | null;
+  raw_net_amount?: number | null;
+  tax_treatment?: string | null;
   brand?: string | null;
   group_name?: string | null;
   sale_price?: number | null;

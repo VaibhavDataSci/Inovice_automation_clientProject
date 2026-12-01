@@ -12,6 +12,7 @@ from backend.app.services.ocr import (
     ExtractedLineItem,
     ExtractedInvoiceMetadata,
 )
+from backend.app.services.pricing_service import calculate_sale_price, compute_line_pricing, round_currency
 from backend.app.models.invoice import Invoice
 from backend.app.models.product_row import ProductRow
 
@@ -166,11 +167,20 @@ def test_parser_multi_supplier_coverage():
     assert page_item_counts[9] == 10  # Shreenathji Apex (inv 44)
     assert page_item_counts[10] == 1  # Shreenathji Apex (inv 45)
 
-    # 3. Verify effective purchase price calculation: taxable / qty
+    # 3. Verify GST-inclusive purchase price and automatic 20% sale price
     for item in result.items:
-        if item.quantity and item.quantity > 0 and item.taxable_amount:
-            expected_price = round(item.taxable_amount / item.quantity, 2)
-            assert item.purchase_price == expected_price
+        if item.quantity and item.quantity > 0:
+            pricing = compute_line_pricing(
+                quantity=item.quantity,
+                taxable_amount=item.taxable_amount,
+                net_amount=item.net_amount,
+                gst_rate=item.gst_rate,
+                tax_treatment=item.tax_treatment,
+                gst_included_in_amount=item.gst_included_in_amount,
+                gst_confidence=item.field_confidences.get("gst_rate", "confident"),
+            )
+            assert item.purchase_price == pricing.purchase_price
+            assert item.sale_price == pricing.sale_price
 
 
 def test_extract_invoice_api_idempotency_and_integrity(client: TestClient, test_db_session):
@@ -232,16 +242,25 @@ def test_extract_invoice_api_idempotency_and_integrity(client: TestClient, test_
 
     for product in products_data["items"]:
         # Mandatory Business Rules:
-        # Group, Brand, and Sale Price must be empty/None (strictly manual-entry)
+        # Group and Brand must remain empty/None (strictly manual-entry)
         assert product["group_name"] is None, "Group name must not be fabricated"
         assert product["brand"] is None, "Brand must not be fabricated"
-        assert product["sale_price"] is None, "Sale price must not be fabricated"
         assert product["type"] == "Product"
         assert product["product_name"] is not None and len(product["product_name"]) > 0
 
-        # Purchase price must be effective unit price
-        if product["raw_quantity"] and product["raw_quantity"] > 0 and product["raw_taxable_amount"]:
-            assert product["purchase_price"] == round(product["raw_taxable_amount"] / product["raw_quantity"], 2)
+        # Purchase price must be GST-inclusive unit price, and Sale Price = Purchase Price * 1.20
+        if product["raw_quantity"] and product["raw_quantity"] > 0:
+            pricing = compute_line_pricing(
+                quantity=product["raw_quantity"],
+                taxable_amount=product["raw_taxable_amount"],
+                net_amount=product["raw_net_amount"],
+                gst_rate=product["gst_rate"],
+                tax_treatment=product["tax_treatment"],
+                gst_included_in_amount=product["gst_included_in_amount"],
+                gst_confidence="confident" if product["gst_rate"] is not None else "missing",
+            )
+            assert product["purchase_price"] == pricing.purchase_price
+            assert product["sale_price"] == pricing.sale_price
 
     # 4. Verify Idempotency: Trigger extraction a second time
     # Should purge previous rows and re-extract exactly 59 rows (zero duplicates)

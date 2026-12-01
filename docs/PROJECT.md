@@ -17,9 +17,9 @@ This is a unified operational application supporting two independent data pipeli
 
 ### 2. Product Details Extraction Track
 1. Parse line items, HSN/SAC codes, quantities, units, taxable amounts, and evidence-based GST rates.
-2. Calculate effective unit purchase price ($\text{taxable\_line\_amount} / \text{quantity}$).
-3. Side-by-side human review workspace with interactive PDF page jumping.
-4. Enforce mandatory manual enrichment for `Brand`, `Group`, and `Sale Price`.
+2. Calculate GST-inclusive unit purchase price (`(taxable × (1 + gst/100)) ÷ qty` or `net_amount ÷ qty` when net already includes GST) and auto-populate `Sale Price` at 20% markup (`Purchase Price × 1.20`).
+3. Side-by-side human review workspace with interactive PDF page jumping, calculation breakdown, and manual override preservation.
+4. Enforce mandatory manual enrichment for `Brand` and `Group` (and review of flagged uncertain pricing).
 5. Require explicit human approval per line item.
 6. Export approved rows into the exact 29-column template (`Item Import`).
 

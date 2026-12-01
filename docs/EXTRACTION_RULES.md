@@ -13,10 +13,20 @@
 - Extract product description, HSN/SAC code, quantity, unit, taxable amount, and evidence-based GST rate.
 - Map line items across multiple pages and handle multi-line descriptions.
 
-### Effective Purchase Price Formula
-$$\text{effective unit purchase price} = \frac{\text{taxable line amount}}{\text{quantity}}$$
-- Enforced on all extracted rows where `quantity > 0` and `taxable_amount` is present.
-- If quantity is absent or 1, list price or taxable amount is used directly.
+### Effective GST-Inclusive Purchase Price & Automatic Sale Price Formulas
+- **Case 1 / 2 / 4 — Taxable Amount Excludes GST** (`tax_treatment = "taxable_excl_gst"`):
+  $$\text{Purchase Price} = \text{round\_half\_up}\left(\frac{\text{taxable line amount} \times \left(1 + \frac{\text{GST rate}}{100}\right)}{\text{quantity}}, 2\right)$$
+  - Calculated **independently** per product line using that line's own taxable amount, applicable GST rate, and quantity (never derived from invoice grand total or averaged across lines).
+  - Never assumes 18% GST when the rate is missing.
+- **Case 3 — Explicit GST-Inclusive Net Amount** (`tax_treatment = "net_incl_gst"`):
+  $$\text{Purchase Price} = \text{round\_half\_up}\left(\frac{\text{net line amount (incl. GST)}}{\text{quantity}}, 2\right)$$
+  - When an invoice provides an explicit GST-inclusive Net Amount column (e.g., Shree Vari Enterprises `Net Amt`) or `(Incl. of Tax)` amount column, divide directly by quantity **without adding GST again**.
+  - When both `taxable_amount` and `net_amount` are present, reconcile `net_amount ≈ taxable_amount × (1 + gst_rate / 100)`; significant conflicts flag `pricing_confidence = "uncertain"` for human verification without fabricating a price.
+- **Automatic Sale Price (20% Markup)**:
+  $$\text{Sale Price} = \text{round\_half\_up}(\text{Purchase Price} \times 1.20, 2)$$
+  - Auto-populated whenever a reliable GST-inclusive Purchase Price is calculated (never computed from pre-tax cost).
+- **Missing / Ambiguous Tax Evidence**:
+  - If tax treatment, amount basis, applicable GST rate, or quantity (`<= 0`) cannot be established confidently, leave `purchase_price = None` and `sale_price = None`, set `pricing_confidence = "uncertain"` (or `"missing"`), and flag `review_status = "needs_review"` for human verification.
 - **Never** map supplier purchase discount percentage to the client's Sale Discount field (Col 16).
 
 ### Evidence-Based GST Extraction
@@ -25,9 +35,10 @@ $$\text{effective unit purchase price} = \frac{\text{taxable line amount}}{\text
 - IGST is used directly (e.g. 18.0%).
 - If the GST rate is ambiguous or cannot be mapped to evidence, leave it empty and flag it for human review.
 
-### Strict Manual Entry Enforcement
-- `Brand`, `Group`, and `Sale Price` must **never** be auto-generated, guessed, or fabricated.
-- Extracted rows initialize with `brand = None`, `group_name = None`, `sale_price = None`.
+### Manual Enrichment & Override Preservation
+- `Brand` and `Group` remain strictly manual-entry fields (`brand = None`, `group_name = None` on extraction).
+- `Purchase Price` and `Sale Price` are auto-populated with explicit provenance (`auto_calculated` vs `manual`).
+- Operators may edit either price in the review workspace; manual overrides (`purchase_price_source = "manual"`, `sale_price_source = "manual"`) are never overwritten silently by input edits or OCR retries.
 - Human approval is mandatory before any product Excel export.
 
 ---

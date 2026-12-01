@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { Invoice, ProductRow, ProductRowUpdate, ReviewSummaryResponse } from '../types';
 import ExpandedProductEditor from './ExpandedProductEditor';
+import { computeWorkingPricing } from '../utils/pricing';
 
 interface ReviewWorkspaceProps {
   invoice: Invoice;
@@ -128,11 +129,17 @@ export default function ReviewWorkspace({
     Promise.all([fetchRows(), fetchSummary()]).finally(() => setLoading(false));
   }, [fetchRows, fetchSummary]);
 
-  // Get current working values for a row (either edited or original)
+  // Get current working values for a row (edited overrides, or live auto-calculated pricing preview)
   const getRowValue = (row: ProductRow, field: keyof ProductRowUpdate) => {
     const edits = editStates[row.id];
     if (edits && edits[field] !== undefined) {
       return edits[field];
+    }
+    if (field === 'purchase_price') {
+      return computeWorkingPricing(row, edits).purchasePrice;
+    }
+    if (field === 'sale_price') {
+      return computeWorkingPricing(row, edits).salePrice;
     }
     return (row as any)[field];
   };
@@ -140,18 +147,16 @@ export default function ReviewWorkspace({
   const handleFieldChange = (rowId: string, field: keyof ProductRowUpdate, value: any) => {
     setEditStates((prev) => {
       const rowEdits = { ...(prev[rowId] || {}) };
-      (rowEdits as any)[field] = value;
-
-      // Auto-recalc purchase price preview if qty or taxable amount changes
-      const origRow = rows.find((r) => r.id === rowId);
-      const rawQtyVal = field === 'raw_quantity' ? value : (rowEdits.raw_quantity !== undefined ? rowEdits.raw_quantity : origRow?.raw_quantity);
-      const curQty = rawQtyVal !== null && rawQtyVal !== undefined && rawQtyVal !== '' ? parseFloat(String(rawQtyVal)) : null;
-      const curTaxable = field === 'raw_taxable_amount' ? parseFloat(value) : (rowEdits.raw_taxable_amount !== undefined ? rowEdits.raw_taxable_amount : origRow?.raw_taxable_amount);
-
-      if (curQty && curTaxable && curQty > 0 && field !== 'purchase_price') {
-        rowEdits.purchase_price = parseFloat((curTaxable / curQty).toFixed(4));
+      if (field === 'recalculate_prices' && value === true) {
+        delete rowEdits.purchase_price;
+        delete rowEdits.sale_price;
+        rowEdits.recalculate_prices = true;
+      } else {
+        (rowEdits as any)[field] = value;
+        if (field === 'purchase_price' || field === 'sale_price') {
+          delete rowEdits.recalculate_prices;
+        }
       }
-
       return { ...prev, [rowId]: rowEdits };
     });
 
@@ -159,6 +164,15 @@ export default function ReviewWorkspace({
   };
 
   const isDecimalInput = (value: string) => /^\d*\.?\d*$/.test(value);
+
+  const normalizeOptionalNumber = (val: unknown): number | null => {
+    if (val === null || val === undefined) return null;
+    if (typeof val === 'string') {
+      const trimmed = val.trim();
+      return trimmed ? Number(trimmed) : null;
+    }
+    return Number(val);
+  };
 
   // Save changes to backend
   const handleSaveRow = async (rowId: string) => {
@@ -170,15 +184,12 @@ export default function ReviewWorkspace({
       ...rawEdits,
       expected_updated_at: origRow?.updated_at || undefined,
     };
-    if (typeof edits.raw_quantity === 'string') {
-      edits.raw_quantity = (edits.raw_quantity as string).trim() ? Number(edits.raw_quantity) : null;
-    }
-    if (typeof edits.sale_price === 'string') {
-      edits.sale_price = (edits.sale_price as string).trim() ? Number(edits.sale_price) : null;
-    }
-    if (typeof edits.gst_rate === 'string') {
-      edits.gst_rate = (edits.gst_rate as string).trim() ? Number(edits.gst_rate) : null;
-    }
+    if (edits.raw_quantity !== undefined) edits.raw_quantity = normalizeOptionalNumber(edits.raw_quantity);
+    if (edits.raw_taxable_amount !== undefined) edits.raw_taxable_amount = normalizeOptionalNumber(edits.raw_taxable_amount);
+    if (edits.raw_net_amount !== undefined) edits.raw_net_amount = normalizeOptionalNumber(edits.raw_net_amount);
+    if (edits.purchase_price !== undefined) edits.purchase_price = normalizeOptionalNumber(edits.purchase_price);
+    if (edits.sale_price !== undefined) edits.sale_price = normalizeOptionalNumber(edits.sale_price);
+    if (edits.gst_rate !== undefined) edits.gst_rate = normalizeOptionalNumber(edits.gst_rate);
 
     setSavingRowId(rowId);
     try {
@@ -632,12 +643,12 @@ export default function ReviewWorkspace({
                     <th className="py-2 px-2 w-20">HSN/SAC</th>
                     <th className="py-2 px-2 w-16">Qty*</th>
                     <th className="py-2 px-2 w-16">Unit</th>
-                    <th className="py-2 px-2 w-24">Taxable Amt</th>
-                    <th className="py-2 px-2 w-24">Purchase Price*</th>
+                    <th className="py-2 px-2 w-24">Taxable / Net</th>
+                    <th className="py-2 px-2 w-28" title="GST-inclusive unit purchase price">Purchase Price*</th>
                     <th className="py-2 px-2 w-16">GST %*</th>
                     <th className="py-2 px-2 w-24 text-indigo-700 font-bold" title="Enter the product brand">Brand*</th>
                     <th className="py-2 px-2 w-24 text-indigo-700 font-bold" title="Assign the appropriate product category">Group*</th>
-                    <th className="py-2 px-2 w-24 text-indigo-700 font-bold" title="Enter the intended selling price">Sale Price*</th>
+                    <th className="py-2 px-2 w-28 text-indigo-700 font-bold" title="Auto-calculated at 20% markup over GST-inclusive Purchase Price (editable)">Sale Price* (+20%)</th>
                     <th className="py-2 px-2 w-28 text-center">Actions</th>
                   </tr>
                 </thead>
@@ -652,11 +663,17 @@ export default function ReviewWorkspace({
                     const curQty = getRowValue(row, 'raw_quantity');
                     const curUnit = getRowValue(row, 'unit') || '';
                     const curTaxable = getRowValue(row, 'raw_taxable_amount');
+                    const curNet = getRowValue(row, 'raw_net_amount');
                     const curPurchasePrice = getRowValue(row, 'purchase_price');
                     const curGst = getRowValue(row, 'gst_rate');
                     const curBrand = getRowValue(row, 'brand') || '';
                     const curGroup = getRowValue(row, 'group_name') || '';
                     const curSalePrice = getRowValue(row, 'sale_price');
+                    const workingPricing = computeWorkingPricing(row, editStates[row.id]);
+                    const isNetIncl = workingPricing.gstIncludedInAmount || workingPricing.taxTreatment === 'net_incl_gst';
+                    const isPricingUncertain = workingPricing.pricingConfidence === 'uncertain' || workingPricing.taxTreatment === 'ambiguous';
+                    const breakdownNote = workingPricing.breakdown?.notes || '';
+                    const useNetAsPrimaryInput = isNetIncl && curNet !== null && curNet !== undefined;
 
                     return (
                       <tr
@@ -740,37 +757,65 @@ export default function ReviewWorkspace({
                           />
                         </td>
 
-                        {/* Taxable Amount */}
+                        {/* Taxable / Net Amount */}
                         <td className="py-2 px-2">
-                          <input
-                            type="number"
-                            step="any"
-                            value={curTaxable !== null && curTaxable !== undefined ? curTaxable : ''}
-                            disabled={isApproved}
-                            onChange={(e) => handleFieldChange(row.id, 'raw_taxable_amount', e.target.value ? parseFloat(e.target.value) : null)}
-                            className={`w-full px-2 py-1 rounded text-xs border text-right font-mono ${getFieldIndicator(curTaxable)}`}
-                          />
+                          <div className="space-y-0.5">
+                            <input
+                              type="number"
+                              step="any"
+                              value={
+                                useNetAsPrimaryInput
+                                  ? curNet
+                                  : (curTaxable !== null && curTaxable !== undefined ? curTaxable : (curNet !== null && curNet !== undefined ? curNet : ''))
+                              }
+                              disabled={isApproved}
+                              onChange={(e) =>
+                                handleFieldChange(
+                                  row.id,
+                                  useNetAsPrimaryInput || (isNetIncl && curNet !== null && curNet !== undefined && (curTaxable === null || curTaxable === undefined))
+                                    ? 'raw_net_amount'
+                                    : 'raw_taxable_amount',
+                                  e.target.value ? parseFloat(e.target.value) : null
+                                )
+                              }
+                              className={`w-full px-2 py-1 rounded text-xs border text-right font-mono ${getFieldIndicator(useNetAsPrimaryInput ? curNet : (curTaxable ?? curNet))}`}
+                              title={isNetIncl && curNet ? `Net (Incl. GST): ₹${curNet}${curTaxable ? ` | Taxable: ₹${curTaxable}` : ''}` : 'Taxable line amount before GST'}
+                            />
+                            {isNetIncl && curNet ? (
+                              <div className="text-[9px] text-teal-700 font-semibold text-right truncate" title={`GST-inclusive Net Amount: ₹${curNet}`}>
+                                Net incl GST: ₹{curNet}
+                              </div>
+                            ) : null}
+                          </div>
                         </td>
 
-                        {/* Purchase Price (Taxable / Qty) */}
+                        {/* Purchase Price (GST-inclusive unit cost) */}
                         <td className="py-2 px-2">
-                          <div className="relative">
+                          <div className="space-y-0.5">
                             <input
                               type="number"
                               step="any"
                               value={curPurchasePrice !== null && curPurchasePrice !== undefined ? curPurchasePrice : ''}
                               disabled={isApproved}
                               onChange={(e) => handleFieldChange(row.id, 'purchase_price', e.target.value ? parseFloat(e.target.value) : null)}
-                              className={`w-full px-2 py-1 rounded text-xs border text-right font-mono font-semibold ${getFieldIndicator(curPurchasePrice)}`}
+                              title={breakdownNote || 'GST-inclusive unit Purchase Price'}
+                              className={`w-full px-2 py-1 rounded text-xs border text-right font-mono font-semibold ${
+                                isPricingUncertain && (curPurchasePrice === null || curPurchasePrice === undefined)
+                                  ? 'border-amber-400 bg-amber-50 text-amber-900 focus:border-amber-500'
+                                  : getFieldIndicator(curPurchasePrice)
+                              }`}
                             />
-                            {curQty && curTaxable && (
-                              <span
-                                title="Auto-recalculated from Taxable / Qty"
-                                className="absolute right-1 top-1.5 text-2xs text-slate-400 pointer-events-none"
-                              >
-                                fx
-                              </span>
-                            )}
+                            <div className="flex items-center justify-end gap-1 text-[9px]">
+                              {workingPricing.purchasePriceSource === 'manual' ? (
+                                <span className="px-1 rounded bg-indigo-50 text-indigo-700 font-semibold">Manual</span>
+                              ) : isPricingUncertain ? (
+                                <span className="px-1 rounded bg-amber-100 text-amber-800 font-semibold" title={breakdownNote}>Verify</span>
+                              ) : curPurchasePrice !== null && curPurchasePrice !== undefined ? (
+                                <span className="px-1 rounded bg-emerald-50 text-emerald-700 font-medium" title={breakdownNote}>
+                                  {isNetIncl ? 'Net÷Qty' : `+${curGst ?? 0}% GST`}
+                                </span>
+                              ) : null}
+                            </div>
                           </div>
                         </td>
 
@@ -817,22 +862,31 @@ export default function ReviewWorkspace({
                           />
                         </td>
 
-                        {/* Sale Price (Manual Entry) */}
+                        {/* Sale Price (Auto +20% or Manual Override) */}
                         <td className="py-2 px-2">
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            value={curSalePrice !== null && curSalePrice !== undefined ? curSalePrice : ''}
-                            disabled={isApproved}
-                            onChange={(e) => {
-                              if (isDecimalInput(e.target.value)) {
-                                handleFieldChange(row.id, 'sale_price', e.target.value);
-                              }
-                            }}
-                            className={`w-full px-2 py-1 rounded text-xs border text-right font-mono font-medium ${getFieldIndicator(curSalePrice, true)}`}
-                            placeholder="Sale ₹*"
-                            title="Enter the intended selling price"
-                          />
+                          <div className="space-y-0.5">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={curSalePrice !== null && curSalePrice !== undefined ? curSalePrice : ''}
+                              disabled={isApproved}
+                              onChange={(e) => {
+                                if (isDecimalInput(e.target.value)) {
+                                  handleFieldChange(row.id, 'sale_price', e.target.value);
+                                }
+                              }}
+                              className={`w-full px-2 py-1 rounded text-xs border text-right font-mono font-medium ${getFieldIndicator(curSalePrice, true)}`}
+                              placeholder="Sale ₹*"
+                              title="Auto-populated at +20% markup over GST-inclusive Purchase Price (editable)"
+                            />
+                            <div className="flex items-center justify-end text-[9px]">
+                              {workingPricing.salePriceSource === 'manual' ? (
+                                <span className="px-1 rounded bg-indigo-50 text-indigo-700 font-semibold">Manual</span>
+                              ) : curSalePrice !== null && curSalePrice !== undefined && curSalePrice !== '' ? (
+                                <span className="px-1 rounded bg-emerald-50 text-emerald-700 font-medium">Auto +20%</span>
+                              ) : null}
+                            </div>
+                          </div>
                         </td>
 
                         {/* Actions */}

@@ -17,10 +17,16 @@ class ExtractedLineItem(BaseModel):
     discount_percent: Optional[float] = None
     discount_amount: Optional[float] = None
     taxable_amount: Optional[float] = None
+    net_amount: Optional[float] = None  # Explicit GST-inclusive line net amount when printed
+    tax_treatment: str = "taxable_excl_gst"  # taxable_excl_gst | net_incl_gst | ambiguous
+    gst_included_in_amount: bool = False
     gst_rate: Optional[float] = None
     gst_components: Dict[str, float] = Field(default_factory=dict)
     gst_evidence: Optional[str] = None
-    purchase_price: Optional[float] = None  # Calculated effective unit price: taxable / qty
+    purchase_price: Optional[float] = None  # GST-inclusive unit purchase price
+    sale_price: Optional[float] = None      # Purchase Price * 1.20
+    pricing_confidence: str = "uncertain"   # confident | uncertain | missing
+    pricing_breakdown: Optional[Dict[str, Any]] = None
     confidence_score: float = 1.0
     field_confidences: Dict[str, str] = Field(default_factory=dict)
     raw_text: str = ""

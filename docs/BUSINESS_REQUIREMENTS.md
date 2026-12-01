@@ -28,9 +28,10 @@ The application automates data ingestion from scanned supplier tax invoices, str
 │   Track 1: Product Details   │              │   Track 2: Store Details     │
 ├──────────────────────────────┤              ├──────────────────────────────┤
 │ • Line item parsing          │              │ • Supplier entity detection  │
-│ • Taxable / Qty = Unit Price │              │ • Unique store resolution    │
+│ • GST-incl. Purchase Price   │              │ • Unique store resolution    │
 │ • Combined GST rate %        │              │ • Address, GSTIN, PAN, Phone │
-│ • Manual Brand, Group, Price │              │ • Multi-invoice associations │
+│ • Auto +20% Sale Price       │              │ • Multi-invoice associations │
+│ • Manual Brand & Group       │              │ • Store-level human review   │
 │ • Row-by-row human review    │              │ • Store-level human review   │
 │ • Export: Item Import        │              │ • Export: Client Import      │
 │   (29 columns, Product_Master)              │   (18 columns, cust.xlsx)    │
@@ -47,15 +48,19 @@ Both tracks share the same upload interface, PDF storage, deduplication, and OCR
    - Product description / item name.
    - HSN/SAC code (numeric).
    - Quantity and unit of measurement.
-   - Line taxable amount.
-   - Combined GST rate (CGST+SGST or IGST) based strictly on invoice tax evidence.
+   - Line taxable amount (`raw_taxable_amount`) and explicit GST-inclusive net line amount (`raw_net_amount`) when present.
+   - Combined GST rate (CGST+SGST or IGST) based strictly on invoice tax evidence (never hardcoding 18%).
    - Cess rate where present.
-   - Effective unit purchase price calculated as $\text{taxable\_line\_amount} / \text{quantity}$.
-2. **Confirmed Manual-Entry Decisions**:
-   - `Brand`: User enters manually.
-   - `Group`: User enters manually.
-   - `Sale Price`: User enters manually.
-   - No automatic markup or inferred defaults.
+   - **GST-Inclusive Unit Purchase Price** (2 decimals, half-up rounding):
+     - If taxable amount excludes GST: $(\text{taxable\_line\_amount} \times (1 + \frac{\text{gst\_rate}}{100})) / \text{quantity}$.
+     - If invoice provides GST-inclusive Net Amount (e.g., Shree Vari Enterprises): $\text{net\_line\_amount} / \text{quantity}$ (never double-taxing).
+     - If tax rate, amount basis, or quantity is missing/ambiguous: leave `purchase_price = None` and flag for human verification.
+   - **Automatic Sale Price** (2 decimals, half-up rounding):
+     - $\text{Sale Price} = \text{Purchase Price} \times 1.20$ (20% markup on GST-inclusive Purchase Price) whenever a reliable Purchase Price is established.
+2. **Confirmed Manual-Entry & Override Decisions**:
+   - `Brand`: User enters manually (required before approval).
+   - `Group`: User enters manually (required before approval).
+   - `Purchase Price` & `Sale Price`: Auto-populated with explicit calculation breakdown and provenance (`auto_calculated` vs `manual`); operator edits are preserved and never overwritten silently.
 3. **Product Matching Restriction**:
    - Do NOT match or compare extracted products against the 992 existing sample records in `Product_Master_Data.xlsx`.
 4. **Human Review & Approval**:

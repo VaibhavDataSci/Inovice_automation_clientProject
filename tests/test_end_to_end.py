@@ -56,7 +56,7 @@ class TestEndToEndLifecycle:
         assert dup_resp.json()["items"][0]["status"] == "duplicate_warning"
 
         # 3. OCR EXTRACTION SIMULATION / SEEDING (Idempotency and row generation)
-        # Seed 2 realistic product rows representing OCR output
+        # Seed 2 realistic product rows representing OCR output (auto-calculates GST-inclusive PP & +20% SP)
         row_seed_1 = client.post(
             f"/api/invoices/{invoice_id}/products",
             json={
@@ -65,13 +65,14 @@ class TestEndToEndLifecycle:
                 "raw_quantity": 20.0,
                 "unit": "MTR",
                 "raw_taxable_amount": 2000.0,
-                "purchase_price": 100.0,
                 "gst_rate": 18.0,
                 "type": "Product",
             },
         )
         assert row_seed_1.status_code == 201
         row1_id = row_seed_1.json()["id"]
+        assert row_seed_1.json()["purchase_price"] == 118.0
+        assert row_seed_1.json()["sale_price"] == 141.6
 
         row_seed_2 = client.post(
             f"/api/invoices/{invoice_id}/products",
@@ -81,7 +82,6 @@ class TestEndToEndLifecycle:
                 "raw_quantity": 40.0,
                 "unit": "PCS",
                 "raw_taxable_amount": 1000.0,
-                "purchase_price": 25.0,
                 "gst_rate": 18.0,
                 "type": "Product",
             },
@@ -90,11 +90,11 @@ class TestEndToEndLifecycle:
         row2_id = row_seed_2.json()["id"]
 
         # 4. HUMAN REVIEW & APPROVAL GATING (Unenriched rows must be blocked)
-        # Attempt to approve row 1 before entering Brand & Sale Price -> Must return HTTP 422
+        # Attempt to approve row 1 before entering Brand & Group -> Must return HTTP 422
         bad_approve = client.post(f"/api/invoices/{invoice_id}/products/{row1_id}/approve")
         assert bad_approve.status_code == 422
         assert "brand" in bad_approve.json()["detail"]["blocked_fields"]
-        assert "sale_price" in bad_approve.json()["detail"]["blocked_fields"]
+        assert "group_name" in bad_approve.json()["detail"]["blocked_fields"]
 
         # Attempt export preview before enrichment -> Must report 0 eligible, 2 blocked
         preview_1 = client.post("/api/export/preview", json={"invoice_ids": [invoice_id]})
@@ -174,8 +174,8 @@ class TestEndToEndLifecycle:
         assert ws.cell(2, 3).value == "ASTRAL"
         # Col 5: Product Name
         assert ws.cell(2, 5).value == "ASTRAL PVC Pipe 110mm"
-        # Col 10: Purchase Price (numeric)
-        assert ws.cell(2, 10).value == 100.0
+        # Col 10: Purchase Price (GST-inclusive numeric)
+        assert ws.cell(2, 10).value == 118.0
         assert isinstance(ws.cell(2, 10).value, (int, float))
         # Col 11: Sale Price (numeric)
         assert ws.cell(2, 11).value == 140.0

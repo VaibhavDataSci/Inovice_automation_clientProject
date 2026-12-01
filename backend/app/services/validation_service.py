@@ -8,6 +8,12 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+from backend.app.services.pricing_service import (
+    calculate_sale_price,
+    compute_line_pricing,
+    round_currency,
+)
+
 VALID_GST_RATES = {0.0, 5.0, 12.0, 18.0, 28.0}
 VALID_ROW_TYPES = {"Product", "Service"}
 _HSN_RE = re.compile(r"^\d{4,8}$")
@@ -33,6 +39,10 @@ def validate_product_row(
     purchase_price: Optional[float],
     gst_rate: Optional[float],
     raw_taxable_amount: Optional[float],
+    raw_net_amount: Optional[float] = None,
+    tax_treatment: Optional[str] = None,
+    gst_included_in_amount: bool = False,
+    purchase_price_source: Optional[str] = None,
     brand: Optional[str] = None,
     group_name: Optional[str] = None,
     sale_price: Optional[float] = None,
@@ -92,18 +102,26 @@ def validate_product_row(
     else:
         statuses["gst_rate"] = "valid"
 
-    # --- Raw Taxable Amount ---
+    # --- Raw Taxable / Net Amount ---
+    has_net = raw_net_amount is not None and raw_net_amount > 0
     if raw_taxable_amount is None:
-        statuses["raw_taxable_amount"] = "missing"
-        warnings.append("Taxable amount is missing.")
+        if has_net and (tax_treatment == "net_incl_gst" or gst_included_in_amount):
+            statuses["raw_taxable_amount"] = "valid"
+        else:
+            statuses["raw_taxable_amount"] = "missing"
+            warnings.append("Taxable amount is missing.")
     elif raw_taxable_amount <= 0:
-        statuses["raw_taxable_amount"] = "invalid"
-        warnings.append("Taxable amount must be positive.")
+        if has_net and (tax_treatment == "net_incl_gst" or gst_included_in_amount):
+            statuses["raw_taxable_amount"] = "valid"
+        else:
+            statuses["raw_taxable_amount"] = "invalid"
+            warnings.append("Taxable amount must be positive.")
     else:
         statuses["raw_taxable_amount"] = "valid"
 
-    # --- Purchase Price ---
-    # Must equal taxable_amount / quantity if both present, within rounding tolerance
+    # --- Purchase Price (GST-inclusive) ---
+    # Must match Net Amount / Qty (if GST-inclusive net provided)
+    # OR (Taxable Amount * (1 + GST Rate / 100)) / Qty
     if purchase_price is None:
         statuses["purchase_price"] = "missing"
         warnings.append("Purchase price is missing.")
@@ -111,33 +129,36 @@ def validate_product_row(
         statuses["purchase_price"] = "invalid"
         warnings.append("Purchase price cannot be negative.")
     else:
-        # Cross-check against taxable/qty formula
-        if (
-            raw_taxable_amount is not None
-            and raw_quantity is not None
-            and raw_quantity > 0
-        ):
-            expected = raw_taxable_amount / raw_quantity
+        pricing_check = compute_line_pricing(
+            quantity=raw_quantity,
+            taxable_amount=raw_taxable_amount,
+            net_amount=raw_net_amount,
+            gst_rate=gst_rate,
+            tax_treatment=tax_treatment,
+            gst_included_in_amount=gst_included_in_amount,
+        )
+        expected = pricing_check.purchase_price
+        if expected is not None:
             diff_pct = abs(purchase_price - expected) / max(expected, 0.01) * 100
             if diff_pct < 2.0:
                 statuses["purchase_price"] = "valid"
-            elif diff_pct < 10.0:
+            elif diff_pct < 10.0 or purchase_price_source == "manual":
                 statuses["purchase_price"] = "uncertain"
                 warnings.append(
                     f"Purchase price {purchase_price:.2f} differs from "
-                    f"taxable/qty={expected:.2f} by {diff_pct:.1f}%."
+                    f"GST-inclusive formula={expected:.2f} by {diff_pct:.1f}%."
                 )
             else:
                 statuses["purchase_price"] = "invalid"
                 warnings.append(
                     f"Purchase price {purchase_price:.2f} significantly differs from "
-                    f"taxable/qty={expected:.2f} ({diff_pct:.1f}% gap)."
+                    f"GST-inclusive formula={expected:.2f} ({diff_pct:.1f}% gap)."
                 )
         else:
             # Cannot cross-check — flag uncertain
             statuses["purchase_price"] = "uncertain"
             warnings.append(
-                "Purchase price cannot be verified (qty or taxable amount missing)."
+                "Purchase price cannot be verified (missing GST rate, amount, or quantity)."
             )
 
     # --- Type (Col 1: Product / Service) ---
@@ -151,7 +172,7 @@ def validate_product_row(
     else:
         statuses["type"] = "valid"
 
-    # --- Manual-entry mandatory fields (always YELLOW if missing at export time) ---
+    # --- Mandatory classification & sale price fields ---
     statuses["brand"] = "valid" if (brand and brand.strip()) else "missing"
     if statuses["brand"] == "missing":
         warnings.append("Brand is required (manual entry).")
@@ -162,7 +183,7 @@ def validate_product_row(
 
     statuses["sale_price"] = "valid" if (sale_price is not None and sale_price >= 0) else "missing"
     if statuses["sale_price"] == "missing":
-        warnings.append("Sale Price is required (manual entry).")
+        warnings.append("Sale Price is missing (auto-calculated at 20% markup or manual entry).")
 
     return statuses, warnings
 
@@ -170,15 +191,26 @@ def validate_product_row(
 def recalculate_purchase_price(
     raw_taxable_amount: Optional[float],
     raw_quantity: Optional[float],
+    gst_rate: Optional[float] = None,
+    raw_net_amount: Optional[float] = None,
+    tax_treatment: Optional[str] = None,
+    gst_included_in_amount: bool = False,
 ) -> Optional[float]:
-    """Recalculate purchase price from taxable amount and quantity.
+    """Recalculate GST-inclusive unit purchase price.
 
-    Returns None if either value is unavailable or quantity is zero.
-    Never fabricates a value.
+    - If raw_net_amount (or tax_treatment == 'net_incl_gst'): Net Amount / Quantity.
+    - Otherwise: (Taxable Amount * (1 + GST Rate / 100)) / Quantity.
+    - Never assumes 18% GST when gst_rate is None; returns None if missing/invalid.
     """
-    if raw_taxable_amount is None or raw_quantity is None or raw_quantity <= 0:
-        return None
-    return round(raw_taxable_amount / raw_quantity, 4)
+    result = compute_line_pricing(
+        quantity=raw_quantity,
+        taxable_amount=raw_taxable_amount,
+        net_amount=raw_net_amount,
+        gst_rate=gst_rate,
+        tax_treatment=tax_treatment,
+        gst_included_in_amount=gst_included_in_amount,
+    )
+    return result.purchase_price
 
 
 def normalize_gst(

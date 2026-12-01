@@ -9,6 +9,7 @@ from backend.app.models.invoice import Invoice
 from backend.app.models.product_row import ProductRow
 from backend.app.services.storage import StorageService
 from backend.app.services.ocr import OCRProvider, TesseractOCRProvider
+from backend.app.services.pricing_service import compute_line_pricing, calculate_sale_price
 from backend.app.services.store_repository import StoreRepository
 from backend.app.schemas.product_row import ExtractionSummaryResponse, ProductRowResponse
 
@@ -45,7 +46,7 @@ class ExtractionService:
             # 2. Execute OCR before replacing persisted rows so failed retries are non-destructive.
             result = self.ocr_provider.extract_document(pdf_bytes)
 
-            # Keep reviewer GST corrections when replacing rows on a successful retry.
+            # Keep reviewer GST and manual price corrections when replacing rows on a successful retry.
             previous_rows = (
                 db.query(ProductRow)
                 .filter(ProductRow.invoice_id == invoice.id)
@@ -55,6 +56,16 @@ class ExtractionService:
                 (row.page_number, row.line_number): row.gst_rate
                 for row in previous_rows
                 if row.gst_rate != row.raw_gst_rate
+            }
+            manual_pp_by_location = {
+                (row.page_number, row.line_number): row.purchase_price
+                for row in previous_rows
+                if getattr(row, "purchase_price_source", None) == "manual" and row.purchase_price is not None
+            }
+            manual_sp_by_location = {
+                (row.page_number, row.line_number): row.sale_price
+                for row in previous_rows
+                if getattr(row, "sale_price_source", None) == "manual" and row.sale_price is not None
             }
 
             # 3. Update Invoice metadata and totals
@@ -107,14 +118,68 @@ class ExtractionService:
             # 4. Persist extracted product rows
             persisted_rows = []
             for item in result.items:
+                loc = (item.page_number, item.line_number)
+                effective_gst = manual_gst_by_location.get(loc, item.gst_rate)
+                gst_conf = "confident" if loc in manual_gst_by_location else item.field_confidences.get("gst_rate", "missing")
+
+                # Recompute pricing if reviewer previously corrected GST rate
+                if loc in manual_gst_by_location:
+                    pricing = compute_line_pricing(
+                        quantity=item.quantity,
+                        taxable_amount=item.taxable_amount,
+                        net_amount=item.net_amount,
+                        gst_rate=effective_gst,
+                        tax_treatment=item.tax_treatment,
+                        gst_included_in_amount=item.gst_included_in_amount,
+                        gst_confidence=gst_conf,
+                    )
+                    calc_pp = pricing.purchase_price
+                    calc_sp = pricing.sale_price
+                    calc_conf = pricing.pricing_confidence
+                    calc_breakdown = pricing.breakdown
+                    calc_tax_treatment = pricing.tax_treatment
+                    calc_gst_included = pricing.gst_included_in_amount
+                    calc_pp_source = pricing.purchase_price_source
+                    calc_sp_source = pricing.sale_price_source
+                else:
+                    calc_pp = item.purchase_price
+                    calc_sp = item.sale_price
+                    calc_conf = item.pricing_confidence
+                    calc_breakdown = item.pricing_breakdown
+                    calc_tax_treatment = item.tax_treatment
+                    calc_gst_included = item.gst_included_in_amount
+                    calc_pp_source = "auto_calculated" if calc_pp is not None else ("uncertain" if calc_conf == "uncertain" else "missing")
+                    calc_sp_source = "auto_calculated" if calc_sp is not None else ("uncertain" if calc_conf == "uncertain" else "missing")
+
+                # Never overwrite manual price corrections silently
+                if loc in manual_pp_by_location:
+                    calc_pp = manual_pp_by_location[loc]
+                    calc_pp_source = "manual"
+                    if loc not in manual_sp_by_location:
+                        calc_sp = calculate_sale_price(calc_pp)
+                        calc_sp_source = "auto_calculated" if calc_sp is not None else "missing"
+                if loc in manual_sp_by_location:
+                    calc_sp = manual_sp_by_location[loc]
+                    calc_sp_source = "manual"
+
                 # Compile validation warnings
-                warnings = ["Manual entry required: Brand, Group, Sale Price"]
+                warnings = ["Manual entry required: Brand, Group"]
                 if not item.hsn_sac:
                     warnings.append("HSN/SAC missing")
-                if not item.taxable_amount:
-                    warnings.append("Taxable amount missing")
-                if item.gst_rate is None:
-                    warnings.append("GST rate missing or uncertain; manual correction required")
+                if not item.taxable_amount and not item.net_amount:
+                    warnings.append("Taxable / Net amount missing")
+                if effective_gst is None and not calc_gst_included:
+                    warnings.append("GST rate missing or uncertain; manual verification required")
+                if calc_pp is None:
+                    warnings.append("Purchase Price could not be confidently determined; verify tax/amount/quantity")
+                if calc_sp is None:
+                    warnings.append("Sale Price could not be auto-calculated; manual entry required")
+
+                needs_human_verify = (
+                    calc_conf != "confident"
+                    or calc_pp is None
+                    or (effective_gst is None and not calc_gst_included)
+                )
 
                 row = ProductRow(
                     invoice_id=invoice.id,
@@ -126,21 +191,25 @@ class ExtractionService:
                     product_name=item.product_name,
                     print_name=item.product_name,
                     unit=item.unit,
-                    purchase_price=item.purchase_price,
-                    sale_price=None,  # Strictly manual-entry
+                    purchase_price=calc_pp,
+                    sale_price=calc_sp,
                     hsn_sac=item.hsn_sac,
-                    gst_rate=manual_gst_by_location.get(
-                        (item.page_number, item.line_number),
-                        item.gst_rate,
-                    ),
+                    gst_rate=effective_gst,
                     sale_discount_pct=item.discount_percent,
                     raw_quantity=item.quantity,
                     raw_list_price=item.list_price,
                     raw_discount_percent=item.discount_percent,
                     raw_discount_amount=item.discount_amount,
                     raw_taxable_amount=item.taxable_amount,
+                    raw_net_amount=item.net_amount,
                     raw_gst_rate=item.gst_rate,
-                    review_status="pending",
+                    tax_treatment=calc_tax_treatment,
+                    gst_included_in_amount=calc_gst_included,
+                    purchase_price_source=calc_pp_source,
+                    sale_price_source=calc_sp_source,
+                    pricing_confidence=calc_conf,
+                    pricing_breakdown=calc_breakdown,
+                    review_status="needs_review" if needs_human_verify else "pending",
                     is_approved=False,
                     validation_warnings=warnings,
                 )

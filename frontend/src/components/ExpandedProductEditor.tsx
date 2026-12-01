@@ -20,6 +20,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Invoice, ProductRow, ProductRowUpdate } from '../types';
+import { computeWorkingPricing } from '../utils/pricing';
 
 interface ExpandedProductEditorProps {
   isOpen: boolean;
@@ -90,13 +91,19 @@ export default function ExpandedProductEditor({
     }
   }, [currentRow?.id, currentRow?.page_number]);
 
-  // Helper to get effective value for current row (edited value or original)
+  // Helper to get effective value for current row (edited value, live preview, or original)
   const getFieldValue = useCallback(
     (field: keyof ProductRowUpdate) => {
       if (!currentRow) return '';
       const rowEdits = editStates[currentRow.id];
       if (rowEdits && rowEdits[field] !== undefined) {
         return rowEdits[field];
+      }
+      if (field === 'purchase_price') {
+        return computeWorkingPricing(currentRow, rowEdits).purchasePrice ?? '';
+      }
+      if (field === 'sale_price') {
+        return computeWorkingPricing(currentRow, rowEdits).salePrice ?? '';
       }
       return (currentRow as any)[field] ?? '';
     },
@@ -254,11 +261,16 @@ export default function ExpandedProductEditor({
   const qtyVal = getFieldValue('raw_quantity');
   const unitVal = String(getFieldValue('unit') || '');
   const taxableVal = getFieldValue('raw_taxable_amount');
+  const netAmountVal = getFieldValue('raw_net_amount');
   const purchasePriceVal = getFieldValue('purchase_price');
   const gstRateVal = getFieldValue('gst_rate');
   const brandVal = String(getFieldValue('brand') || '');
   const groupVal = String(getFieldValue('group_name') || '');
   const salePriceVal = getFieldValue('sale_price');
+  const workingPricing = computeWorkingPricing(currentRow, editStates[currentRow.id]);
+  const isNetIncl = workingPricing.gstIncludedInAmount || workingPricing.taxTreatment === 'net_incl_gst';
+  const useNetAsPrimaryInput =
+    isNetIncl && netAmountVal !== null && netAmountVal !== undefined && netAmountVal !== '';
 
   const isNameMissing = !nameVal.trim();
   const isBrandMissing = !brandVal.trim();
@@ -674,35 +686,91 @@ export default function ExpandedProductEditor({
 
                 {/* SECTION 3: Pricing & Taxation */}
                 <div className="bg-white rounded-xl p-6 border border-slate-200 shadow-xs space-y-4">
-                  <div className="flex items-center space-x-2 pb-2 border-b border-slate-100">
-                    <DollarSign className="w-4 h-4 text-indigo-600" />
-                    <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
-                      3. Pricing & Taxation
-                    </h2>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                    <div className="flex items-center space-x-2">
+                      <DollarSign className="w-4 h-4 text-indigo-600" />
+                      <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
+                        3. Pricing & Taxation (GST-Inclusive Cost & +20% Sale Price)
+                      </h2>
+                    </div>
+
+                    <div className="flex items-center space-x-2">
+                      {/* Detected Tax Basis Badge */}
+                      {isNetIncl ? (
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200">
+                          Net Amount Already Incl. GST
+                        </span>
+                      ) : workingPricing.taxTreatment === 'ambiguous' || workingPricing.pricingConfidence === 'uncertain' ? (
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-300">
+                          <AlertTriangle className="w-3.5 h-3.5 mr-1 text-amber-600" />
+                          Uncertain Tax Basis — Verify
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-800 border border-blue-200">
+                          Taxable Excl. GST (+{gstRateVal !== '' && gstRateVal !== null ? gstRateVal : '?'}% applied)
+                        </span>
+                      )}
+
+                      {(workingPricing.purchasePriceSource === 'manual' || workingPricing.salePriceSource === 'manual') && !currentRow.is_approved && (
+                        <button
+                          type="button"
+                          onClick={() => onFieldChange(currentRow.id, 'recalculate_prices', true)}
+                          className="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded border border-indigo-200 transition"
+                          title="Reset manual price overrides and recalculate using invoice formula"
+                        >
+                          <Undo2 className="w-3 h-3 mr-1" />
+                          Reset to Auto
+                        </button>
+                      )}
+                    </div>
                   </div>
 
+                  {/* Uncertain calculation warning */}
+                  {(workingPricing.pricingConfidence === 'uncertain' || isPurchasePriceMissing || isGstMissing) && (
+                    <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-semibold">Human Verification Required</p>
+                        <p className="text-[11px] text-amber-800 mt-0.5">
+                          {workingPricing.breakdown?.notes ||
+                            'Tax rate or amount basis could not be confirmed automatically. Please verify GST %, Taxable/Net amount, and enter/confirm prices.'}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    {/* Taxable Line Amount */}
+                    {/* Taxable / Net Line Amount */}
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                        Taxable Amount (₹)
-                        {isFieldDirty('raw_taxable_amount') && (
-                          <span className="ml-1.5 text-[10px] text-indigo-600 font-semibold bg-indigo-50 px-1 py-0.2 rounded">
-                            Modified
-                          </span>
-                        )}
-                      </label>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="block text-xs font-bold text-slate-700">
+                          {useNetAsPrimaryInput ? 'Net Amount (Incl. GST) (₹)' : 'Taxable Amount (₹)'}
+                          {(isFieldDirty('raw_taxable_amount') || isFieldDirty('raw_net_amount')) && (
+                            <span className="ml-1.5 text-[10px] text-indigo-600 font-semibold bg-indigo-50 px-1 py-0.2 rounded">
+                              Modified
+                            </span>
+                          )}
+                        </label>
+                      </div>
                       <div className="relative">
                         <span className="absolute left-3 top-3 text-slate-400 font-bold text-sm">₹</span>
                         <input
                           type="number"
                           step="any"
-                          value={taxableVal !== null && taxableVal !== undefined ? taxableVal : ''}
+                          value={
+                            useNetAsPrimaryInput
+                              ? netAmountVal
+                              : taxableVal !== null && taxableVal !== undefined && taxableVal !== ''
+                                ? taxableVal
+                                : netAmountVal
+                          }
                           disabled={currentRow.is_approved}
                           onChange={(e) =>
                             onFieldChange(
                               currentRow.id,
-                              'raw_taxable_amount',
+                              useNetAsPrimaryInput || (isNetIncl && netAmountVal && (taxableVal === '' || taxableVal === null))
+                                ? 'raw_net_amount'
+                                : 'raw_taxable_amount',
                               e.target.value ? parseFloat(e.target.value) : null
                             )
                           }
@@ -710,47 +778,11 @@ export default function ExpandedProductEditor({
                           className="w-full h-11 pl-7 pr-3 text-sm rounded-lg border border-slate-300 bg-white font-mono text-slate-900 text-right focus:ring-2 focus:ring-indigo-500 outline-none transition"
                         />
                       </div>
-                      <p className="text-[11px] text-slate-400 mt-1">Line total before GST</p>
-                    </div>
-
-                    {/* Purchase Price (Taxable / Qty) */}
-                    <div>
-                      <div className="flex items-center justify-between mb-1.5">
-                        <label className="block text-xs font-bold text-slate-700">
-                          Purchase Price (₹) <span className="text-rose-500">*</span>
-                          {isFieldDirty('purchase_price') && (
-                            <span className="ml-1.5 text-[10px] text-indigo-600 font-semibold bg-indigo-50 px-1 py-0.2 rounded">
-                              Modified
-                            </span>
-                          )}
-                        </label>
-                        <span className="text-[10px] font-semibold text-indigo-600 bg-indigo-50 px-1.5 py-0.2 rounded">
-                          Taxable ÷ Qty
-                        </span>
-                      </div>
-                      <div className="relative">
-                        <span className="absolute left-3 top-3 text-slate-400 font-bold text-sm">₹</span>
-                        <input
-                          type="number"
-                          step="any"
-                          value={purchasePriceVal !== null && purchasePriceVal !== undefined ? purchasePriceVal : ''}
-                          disabled={currentRow.is_approved}
-                          onChange={(e) =>
-                            onFieldChange(
-                              currentRow.id,
-                              'purchase_price',
-                              e.target.value ? parseFloat(e.target.value) : null
-                            )
-                          }
-                          placeholder="0.00"
-                          className={`w-full h-11 pl-7 pr-3 text-sm rounded-lg border font-mono font-bold text-slate-900 text-right focus:ring-2 outline-none transition ${
-                            isPurchasePriceMissing
-                              ? 'border-rose-300 bg-rose-50/50 text-rose-900 focus:ring-rose-200'
-                              : 'border-slate-300 bg-white focus:ring-indigo-500'
-                          }`}
-                        />
-                      </div>
-                      <p className="text-[11px] text-slate-400 mt-1">Col 10 (J): Effective unit cost</p>
+                      <p className="text-[11px] text-slate-400 mt-1">
+                        {netAmountVal !== null && netAmountVal !== undefined && netAmountVal !== ''
+                          ? `Net (Incl. GST): ₹${Number(netAmountVal).toFixed(2)}`
+                          : 'Line total before GST'}
+                      </p>
                     </div>
 
                     {/* GST Rate (%) */}
@@ -783,10 +815,58 @@ export default function ExpandedProductEditor({
                         />
                         <span className="absolute right-3 top-3 text-slate-400 font-bold text-sm">%</span>
                       </div>
-                      <p className="text-[11px] text-slate-400 mt-1">Col 19 (S): Standard: 0, 5, 12, 18, 28%</p>
+                      <p className="text-[11px] text-slate-400 mt-1">
+                        Col 15 (O): {isNetIncl ? 'Already included in Net Amt' : 'Applied to Taxable Amt'}
+                      </p>
                     </div>
 
-                    {/* Sale Price (Manual Entry) */}
+                    {/* Purchase Price (GST-inclusive) */}
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="block text-xs font-bold text-slate-700">
+                          Purchase Price (₹) <span className="text-rose-500">*</span>
+                          {isFieldDirty('purchase_price') && (
+                            <span className="ml-1.5 text-[10px] text-indigo-600 font-semibold bg-indigo-50 px-1 py-0.2 rounded">
+                              Modified
+                            </span>
+                          )}
+                        </label>
+                        <span
+                          className={`text-[10px] font-semibold px-1.5 py-0.2 rounded ${
+                            workingPricing.purchasePriceSource === 'manual'
+                              ? 'text-indigo-700 bg-indigo-50'
+                              : 'text-emerald-700 bg-emerald-50'
+                          }`}
+                        >
+                          {workingPricing.purchasePriceSource === 'manual' ? 'Manual' : 'Auto (Incl. GST)'}
+                        </span>
+                      </div>
+                      <div className="relative">
+                        <span className="absolute left-3 top-3 text-slate-400 font-bold text-sm">₹</span>
+                        <input
+                          type="number"
+                          step="any"
+                          value={purchasePriceVal !== null && purchasePriceVal !== undefined ? purchasePriceVal : ''}
+                          disabled={currentRow.is_approved}
+                          onChange={(e) =>
+                            onFieldChange(
+                              currentRow.id,
+                              'purchase_price',
+                              e.target.value ? parseFloat(e.target.value) : null
+                            )
+                          }
+                          placeholder="0.00"
+                          className={`w-full h-11 pl-7 pr-3 text-sm rounded-lg border font-mono font-bold text-slate-900 text-right focus:ring-2 outline-none transition ${
+                            isPurchasePriceMissing
+                              ? 'border-rose-300 bg-rose-50/50 text-rose-900 focus:ring-rose-200'
+                              : 'border-slate-300 bg-white focus:ring-indigo-500'
+                          }`}
+                        />
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-1">Col 10 (J): GST-inclusive unit cost</p>
+                    </div>
+
+                    {/* Sale Price (Auto +20% or Manual Override) */}
                     <div>
                       <div className="flex items-center justify-between mb-1.5">
                         <label className="block text-xs font-bold text-slate-700">
@@ -797,8 +877,14 @@ export default function ExpandedProductEditor({
                             </span>
                           )}
                         </label>
-                        <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded">
-                          Required Manual
+                        <span
+                          className={`text-[10px] font-semibold px-1.5 py-0.2 rounded ${
+                            workingPricing.salePriceSource === 'manual'
+                              ? 'text-indigo-700 bg-indigo-50'
+                              : 'text-emerald-700 bg-emerald-50'
+                          }`}
+                        >
+                          {workingPricing.salePriceSource === 'manual' ? 'Manual' : 'Auto (+20%)'}
                         </span>
                       </div>
                       <div className="relative">
@@ -813,7 +899,7 @@ export default function ExpandedProductEditor({
                               onFieldChange(currentRow.id, 'sale_price', e.target.value);
                             }
                           }}
-                          placeholder="Enter selling price"
+                          placeholder="Auto +20% or edit"
                           className={`w-full h-11 pl-7 pr-3 text-sm rounded-lg border font-mono font-bold text-right focus:ring-2 outline-none transition ${
                             isSalePriceMissing
                               ? 'border-amber-300 bg-amber-50 text-amber-900 focus:ring-amber-200'
@@ -821,9 +907,41 @@ export default function ExpandedProductEditor({
                           }`}
                         />
                       </div>
-                      <p className="text-[11px] text-slate-400 mt-1">Col 11 (K): Sri Jain selling price</p>
+                      <p className="text-[11px] text-slate-400 mt-1">Col 11 (K): Purchase Price × 1.20</p>
                     </div>
                   </div>
+
+                  {/* Transparency Calculation Breakdown Card */}
+                  {workingPricing.breakdown && (
+                    <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-slate-700 uppercase tracking-wide text-[11px]">
+                          Calculation Breakdown
+                        </span>
+                        {workingPricing.breakdown.formula && (
+                          <code className="text-[11px] px-2 py-0.5 bg-white border border-slate-200 rounded text-indigo-700 font-mono">
+                            {workingPricing.breakdown.formula}
+                          </code>
+                        )}
+                      </div>
+                      {workingPricing.breakdown.notes && (
+                        <p className="text-slate-700 font-mono text-[11px]">
+                          • Purchase Price: {workingPricing.breakdown.notes}
+                        </p>
+                      )}
+                      {purchasePriceVal !== null && purchasePriceVal !== undefined && purchasePriceVal !== '' && (
+                        <p className="text-slate-700 font-mono text-[11px]">
+                          • Sale Price (+20%): ₹{Number(purchasePriceVal).toFixed(2)} × 1.20 = ₹
+                          {(Number(purchasePriceVal) * 1.2).toFixed(2)}
+                          {workingPricing.salePriceSource === 'manual' && salePriceVal !== '' && (
+                            <span className="ml-2 text-indigo-700 font-sans font-semibold">
+                              (Manual override active: ₹{Number(salePriceVal).toFixed(2)})
+                            </span>
+                          )}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* SECTION 4: Classification (Brand & Group) */}

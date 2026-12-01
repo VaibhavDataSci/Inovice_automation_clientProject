@@ -22,12 +22,12 @@ class TestValidateProductRow:
             hsn_sac="39172310",
             raw_quantity=10.0,
             unit="PCS",
-            purchase_price=100.0,
+            purchase_price=118.0,
             gst_rate=18.0,
             raw_taxable_amount=1000.0,
             brand="ASTRAL",
             group_name="Pipes",
-            sale_price=120.0,
+            sale_price=141.60,
         )
         base.update(overrides)
         return base
@@ -85,16 +85,16 @@ class TestValidateProductRow:
         assert statuses["gst_rate"] == "valid"
 
     def test_purchase_price_mismatch_uncertain(self):
-        # 950 / 10 = 95, 100 differs by 5% → uncertain
+        # 950 * 1.18 / 10 = 112.10, 118.0 differs by ~5.26% -> uncertain
         statuses, warnings = validate_product_row(
-            **self._valid_kwargs(raw_taxable_amount=950.0, purchase_price=100.0)
+            **self._valid_kwargs(raw_taxable_amount=950.0, purchase_price=118.0)
         )
         assert statuses["purchase_price"] == "uncertain"
 
     def test_purchase_price_severe_mismatch_invalid(self):
-        # 500 / 10 = 50, 100 differs by 100% → invalid
+        # 500 * 1.18 / 10 = 59.0, 118.0 differs by 100% -> invalid
         statuses, warnings = validate_product_row(
-            **self._valid_kwargs(raw_taxable_amount=500.0, purchase_price=100.0)
+            **self._valid_kwargs(raw_taxable_amount=500.0, purchase_price=118.0)
         )
         assert statuses["purchase_price"] == "invalid"
 
@@ -123,20 +123,24 @@ class TestValidateProductRow:
 
 class TestRecalculatePurchasePrice:
     def test_basic(self):
-        assert recalculate_purchase_price(1000.0, 10.0) == pytest.approx(100.0)
+        assert recalculate_purchase_price(1000.0, 10.0, gst_rate=18.0) == pytest.approx(118.0)
+
+    def test_missing_gst_never_assumes_18_returns_none(self):
+        assert recalculate_purchase_price(1000.0, 10.0) is None
 
     def test_zero_qty_returns_none(self):
-        assert recalculate_purchase_price(1000.0, 0.0) is None
+        assert recalculate_purchase_price(1000.0, 0.0, gst_rate=18.0) is None
 
     def test_none_taxable_returns_none(self):
-        assert recalculate_purchase_price(None, 10.0) is None
+        assert recalculate_purchase_price(None, 10.0, gst_rate=18.0) is None
 
     def test_none_qty_returns_none(self):
-        assert recalculate_purchase_price(1000.0, None) is None
+        assert recalculate_purchase_price(1000.0, None, gst_rate=18.0) is None
 
     def test_fractional(self):
-        result = recalculate_purchase_price(755.0, 3.0)
-        assert result == pytest.approx(251.6667, rel=1e-3)
+        # (755 * 1.18) / 3 = 890.90 / 3 = 296.97
+        result = recalculate_purchase_price(755.0, 3.0, gst_rate=18.0)
+        assert result == pytest.approx(296.97)
 
 
 class TestNormalizeGst:
@@ -266,14 +270,16 @@ class TestUpdateProductRow:
         assert row["raw_gst_rate"] == original["raw_gst_rate"]
 
     def test_patch_qty_triggers_purchase_price_recalc(self, client, extracted_invoice_id, first_row_id):
-        # Set known taxable amount first
+        # Set known taxable amount and qty (gst_rate=18% on seeded row)
         client.patch(
             f"/api/invoices/{extracted_invoice_id}/products/{first_row_id}",
             json={"raw_taxable_amount": 1000.0, "raw_quantity": 20.0},
         )
         resp = client.get(f"/api/invoices/{extracted_invoice_id}/products")
         row = next(r for r in resp.json()["items"] if r["id"] == first_row_id)
-        assert row["purchase_price"] == pytest.approx(50.0, rel=1e-3)
+        # (1000 * 1.18) / 20 = 59.0, Sale Price = 59.0 * 1.20 = 70.80
+        assert row["purchase_price"] == pytest.approx(59.0, rel=1e-3)
+        assert row["sale_price"] == pytest.approx(70.80, rel=1e-3)
 
     def test_patch_nonexistent_row_returns_404(self, client, extracted_invoice_id):
         resp = client.patch(
@@ -443,7 +449,8 @@ class TestAddManualRow:
         data = resp.json()
         assert data["product_name"] == "Manually Added Item"
         assert data["is_manually_edited"] is True
-        assert data["purchase_price"] == pytest.approx(500.0, rel=1e-3)
+        # (2500 * 1.12) / 5 = 560.0
+        assert data["purchase_price"] == pytest.approx(560.0, rel=1e-3)
 
     def test_add_manual_row_calculates_purchase_price(self, client, extracted_invoice_id):
         resp = client.post(
@@ -452,11 +459,14 @@ class TestAddManualRow:
                 "product_name": "Auto Calc Price Item",
                 "raw_quantity": 4.0,
                 "raw_taxable_amount": 800.0,
+                "gst_rate": 18.0,
                 "unit": "NOS",
             },
         )
         assert resp.status_code == 201
-        assert resp.json()["purchase_price"] == pytest.approx(200.0, rel=1e-3)
+        # (800 * 1.18) / 4 = 236.0, Sale = 236.0 * 1.20 = 283.20
+        assert resp.json()["purchase_price"] == pytest.approx(236.0, rel=1e-3)
+        assert resp.json()["sale_price"] == pytest.approx(283.20, rel=1e-3)
 
     def test_add_manual_row_missing_name_rejected(self, client, extracted_invoice_id):
         resp = client.post(

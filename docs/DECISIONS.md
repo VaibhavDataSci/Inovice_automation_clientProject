@@ -8,7 +8,8 @@ Record business/technical decisions with date, rationale, alternatives, and appr
 - **No product matching:** Do not match extracted rows against the 992 existing product records; the workbook is a template/reference, not a matching dataset.
 - **Brand:** Manual user entry.
 - **Group:** Manual user entry.
-- **Sale Price:** Manual user entry; no assumed markup.
+- **Purchase Price:** GST-inclusive unit purchase cost (`(Taxable × (1 + GST/100)) ÷ Qty` or `Net Amt ÷ Qty` when net already includes GST), 2 decimals, half-up rounding (Updated 2026-12-01).
+- **Sale Price:** Auto-populated at 20% markup (`Purchase Price × 1.20`) whenever a reliable Purchase Price is established, editable by operator with manual override preservation (Updated 2026-12-01).
 - **Human approval:** Required before export.
 - **GST:** Combine CGST and SGST percentages; use IGST percentage directly; flag unclear rates.
 - **Excel:** Exactly the supplied 29-column template (`Product_Master_Data.xlsx`, sheet `Item Import`); no extra invoice metadata columns.
@@ -289,3 +290,16 @@ Record business/technical decisions with date, rationale, alternatives, and appr
     - Archive the `Store` (`is_active = False`) if it has `StoreExportItem` history.
   - Filter all active Store queries, deduplication lookups, status counters, and export previews by `Store.is_active == True`.
 - **Rationale**: Preserves 100% of historical `StoreExportBatch` / `StoreExportItem` records and `.xlsx` files while ensuring zero orphaned or stale suppliers appear in active Store Details.
+
+---
+
+## Decision 13 — GST-Inclusive Purchase Price & Automatic 20% Sale Price Calculation (2026-12-01)
+- **Context**: Client requested Purchase Price (`Col J`) to always represent the supplier's GST-inclusive unit cost, and Sale Price (`Col K`) to auto-populate with an approved 20% markup (`Purchase Price × 1.20`).
+- **Decision**:
+  - Centralize calculation in `backend/app/services/pricing_service.py` using `Decimal` (`ROUND_HALF_UP` to 2 decimal places).
+  - Support two explicit amount bases (`tax_treatment`):
+    - `taxable_excl_gst`: `Purchase Price = (Taxable Amount × (1 + GST Rate / 100)) ÷ Quantity`.
+    - `net_incl_gst`: `Purchase Price = Net Amount ÷ Quantity` without double-taxing (e.g. Shree Vari Enterprises `Net Amt`).
+  - Never assume 18% GST when rate is missing; flag uncertain/ambiguous tax evidence (`pricing_confidence = "uncertain"`, `review_status = "needs_review"`) with `purchase_price = None`, `sale_price = None`.
+  - Track provenance (`purchase_price_source`, `sale_price_source`: `auto_calculated` vs `manual`) and `pricing_breakdown` (JSON) so manual overrides are never overwritten silently.
+- **Rationale**: Prevents double-taxation on net-inclusive invoices, prevents IEEE-754 floating-point rounding drift, ensures transparent calculation auditability in the review UI, and preserves operator manual overrides across edits and OCR retries.

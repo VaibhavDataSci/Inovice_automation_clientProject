@@ -62,6 +62,112 @@ def migrate_store_country_defaults(bind) -> None:
         )
 
 
+def migrate_product_pricing_columns(bind) -> None:
+    """Add GST-inclusive pricing & provenance columns to product_rows idempotently."""
+    with bind.begin() as connection:
+        tables = set(inspect(connection).get_table_names())
+        if "product_rows" not in tables:
+            return
+        columns = {
+            column["name"] for column in inspect(connection).get_columns("product_rows")
+        }
+        alters = [
+            ("raw_net_amount", "ALTER TABLE product_rows ADD COLUMN raw_net_amount FLOAT"),
+            ("tax_treatment", "ALTER TABLE product_rows ADD COLUMN tax_treatment VARCHAR(40)"),
+            ("gst_included_in_amount", "ALTER TABLE product_rows ADD COLUMN gst_included_in_amount BOOLEAN NOT NULL DEFAULT 0"),
+            ("purchase_price_source", "ALTER TABLE product_rows ADD COLUMN purchase_price_source VARCHAR(30) NOT NULL DEFAULT 'auto_calculated'"),
+            ("sale_price_source", "ALTER TABLE product_rows ADD COLUMN sale_price_source VARCHAR(30) NOT NULL DEFAULT 'auto_calculated'"),
+            ("pricing_confidence", "ALTER TABLE product_rows ADD COLUMN pricing_confidence VARCHAR(20) NOT NULL DEFAULT 'uncertain'"),
+            ("pricing_breakdown", "ALTER TABLE product_rows ADD COLUMN pricing_breakdown JSON"),
+        ]
+        for col_name, ddl in alters:
+            if col_name not in columns:
+                connection.execute(text(ddl))
+
+    backfill_legacy_product_pricing(bind)
+
+
+def backfill_legacy_product_pricing(bind) -> int:
+    """Idempotently populate GST-inclusive Purchase Price & +20% Sale Price for unmigrated rows.
+
+    Processes only non-approved product rows whose pricing_breakdown is NULL (legacy rows created
+    before GST-inclusive pricing & provenance columns existed). Preserves explicit manual overrides.
+    """
+    from backend.app.models.product_row import ProductRow
+    from backend.app.services.pricing_service import calculate_sale_price, compute_line_pricing
+    from backend.app.services.validation_service import validate_product_row
+
+    session = Session(bind=bind)
+    try:
+        rows = (
+            session.query(ProductRow)
+            .filter(ProductRow.is_approved.is_(False))
+            .all()
+        )
+        rows = [row for row in rows if row.pricing_breakdown is None]
+        if not rows:
+            return 0
+
+        updated = 0
+        for row in rows:
+            pricing = compute_line_pricing(
+                quantity=row.raw_quantity,
+                taxable_amount=row.raw_taxable_amount,
+                net_amount=row.raw_net_amount,
+                gst_rate=row.gst_rate,
+                tax_treatment=row.tax_treatment,
+                gst_included_in_amount=bool(row.gst_included_in_amount),
+                gst_confidence="confident" if row.gst_rate is not None else "missing",
+            )
+            row.tax_treatment = pricing.tax_treatment
+            row.gst_included_in_amount = pricing.gst_included_in_amount
+            row.pricing_confidence = pricing.pricing_confidence
+            row.pricing_breakdown = pricing.breakdown
+
+            if row.purchase_price_source != "manual":
+                row.purchase_price = pricing.purchase_price
+                row.purchase_price_source = pricing.purchase_price_source
+
+            # Populate Sale Price if missing or auto-calculated; preserve operator-entered sale_price
+            if row.sale_price is None or (not row.is_manually_edited and row.sale_price_source != "manual"):
+                if row.purchase_price is not None and row.purchase_price >= 0:
+                    row.sale_price = calculate_sale_price(row.purchase_price)
+                    row.sale_price_source = "auto_calculated" if row.sale_price is not None else "missing"
+                else:
+                    row.sale_price = pricing.sale_price
+                    row.sale_price_source = pricing.sale_price_source
+            elif row.is_manually_edited and row.sale_price is not None:
+                row.sale_price_source = "manual"
+
+            _, warnings = validate_product_row(
+                product_name=row.product_name,
+                hsn_sac=row.hsn_sac,
+                raw_quantity=row.raw_quantity,
+                unit=row.unit,
+                purchase_price=row.purchase_price,
+                gst_rate=row.gst_rate,
+                raw_taxable_amount=row.raw_taxable_amount,
+                raw_net_amount=row.raw_net_amount,
+                tax_treatment=row.tax_treatment,
+                gst_included_in_amount=bool(row.gst_included_in_amount),
+                purchase_price_source=row.purchase_price_source,
+                brand=row.brand,
+                group_name=row.group_name,
+                sale_price=row.sale_price,
+                row_type=row.type,
+            )
+            row.validation_warnings = warnings
+            updated += 1
+
+        session.commit()
+        return updated
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
 def cleanup_store_invoice_links(bind) -> None:
     """Remove orphan store_invoice_links and clean up/archive stores with 0 active links."""
     with bind.begin() as connection:

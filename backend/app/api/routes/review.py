@@ -25,6 +25,11 @@ from backend.app.schemas.product_row import (
     ProductRowUpdate,
     ReviewSummaryResponse,
 )
+from backend.app.services.pricing_service import (
+    calculate_sale_price,
+    compute_line_pricing,
+    round_currency,
+)
 from backend.app.services.validation_service import (
     recalculate_purchase_price,
     validate_product_row,
@@ -62,6 +67,10 @@ def _run_validation(row: ProductRow) -> tuple[dict, list]:
         purchase_price=row.purchase_price,
         gst_rate=row.gst_rate,
         raw_taxable_amount=row.raw_taxable_amount,
+        raw_net_amount=row.raw_net_amount,
+        tax_treatment=row.tax_treatment,
+        gst_included_in_amount=bool(row.gst_included_in_amount),
+        purchase_price_source=row.purchase_price_source,
         brand=row.brand,
         group_name=row.group_name,
         sale_price=row.sale_price,
@@ -109,42 +118,107 @@ def update_product_row(
 
     update_data = payload.model_dump(exclude_unset=True)
 
-    # Apply each editable field (guard: never overwrite raw_ columns)
+    # Apply each editable field (guard: never overwrite raw_ columns unless explicitly corrected)
     allowed_fields = {
         "product_name", "hsn_sac", "unit", "purchase_price", "gst_rate",
         "brand", "group_name", "sale_price", "type", "item_code", "print_name",
-        "cess_rate", "description",
+        "cess_rate", "description", "tax_treatment",
     }
 
-    # Handle quantity and taxable_amount (they update raw_ values only if
-    # explicitly provided — these are raw values the user is correcting)
-    recalc_qty = None
-    recalc_taxable = None
+    recalculate_requested = bool(update_data.pop("recalculate_prices", False))
+    explicit_pp = "purchase_price" in update_data
+    explicit_sp = "sale_price" in update_data
+    calc_inputs_changed = bool(
+        {"raw_quantity", "raw_taxable_amount", "raw_net_amount", "gst_rate", "tax_treatment"} & set(update_data.keys())
+    )
 
     for field, value in update_data.items():
         if field == "raw_quantity":
-            # User is correcting the raw quantity
             row.raw_quantity = value
-            recalc_qty = value
         elif field == "raw_taxable_amount":
             row.raw_taxable_amount = value
-            recalc_taxable = value
+        elif field == "raw_net_amount":
+            row.raw_net_amount = value
+        elif field == "tax_treatment":
+            row.tax_treatment = value
+            row.gst_included_in_amount = (value == "net_incl_gst")
         elif field in allowed_fields:
             setattr(row, field, value)
 
-    # Recalculate purchase price if qty or taxable changed and purchase_price
-    # was not explicitly provided in this update
-    if (recalc_qty is not None or recalc_taxable is not None) and "purchase_price" not in update_data:
-        qty = recalc_qty if recalc_qty is not None else row.raw_quantity
-        taxable = recalc_taxable if recalc_taxable is not None else row.raw_taxable_amount
-        new_pp = recalculate_purchase_price(taxable, qty)
-        if new_pp is not None:
-            row.purchase_price = new_pp
-            logger.debug(
-                "Auto-recalculated purchase_price=%.4f for row %s",
-                new_pp,
-                row_id,
-            )
+    # Track manual overrides accurately without overwriting them silently
+    if explicit_pp and not recalculate_requested:
+        if row.purchase_price is not None:
+            row.purchase_price = round_currency(row.purchase_price)
+            row.purchase_price_source = "manual"
+        else:
+            row.purchase_price_source = "missing"
+        # Update auto-calculated sale_price only if operator has NOT manually overridden sale_price
+        if not explicit_sp and row.sale_price_source != "manual":
+            if row.purchase_price is not None and row.purchase_price >= 0:
+                row.sale_price = calculate_sale_price(row.purchase_price)
+                row.sale_price_source = "auto_calculated"
+            else:
+                row.sale_price = None
+                row.sale_price_source = "missing"
+
+        if not calc_inputs_changed:
+            if row.purchase_price is not None and row.gst_rate is not None:
+                row.pricing_confidence = "confident"
+            row.pricing_breakdown = {
+                "formula": "Manual Purchase Price",
+                "tax_treatment": row.tax_treatment or ("net_incl_gst" if row.gst_included_in_amount else "taxable_excl_gst"),
+                "gst_included_in_amount": bool(row.gst_included_in_amount),
+                "taxable_amount": row.raw_taxable_amount,
+                "net_amount": row.raw_net_amount,
+                "gst_rate": row.gst_rate,
+                "quantity": row.raw_quantity,
+                "purchase_price": row.purchase_price,
+                "sale_markup_percent": 20.0,
+                "sale_price": row.sale_price,
+                "notes": (
+                    f"Operator verified Purchase Price = ₹{row.purchase_price:.2f}"
+                    if row.purchase_price is not None
+                    else "Purchase Price cleared by operator."
+                ),
+            }
+
+    if explicit_sp and not recalculate_requested:
+        if row.sale_price is not None:
+            row.sale_price = round_currency(row.sale_price)
+            row.sale_price_source = "manual"
+        else:
+            row.sale_price = None
+            row.sale_price_source = "missing"
+
+    # Recompute formula pricing when inputs change or explicit recalculation is requested
+    if calc_inputs_changed or recalculate_requested:
+        pricing = compute_line_pricing(
+            quantity=row.raw_quantity,
+            taxable_amount=row.raw_taxable_amount,
+            net_amount=row.raw_net_amount,
+            gst_rate=row.gst_rate,
+            tax_treatment=row.tax_treatment,
+            gst_included_in_amount=bool(row.gst_included_in_amount),
+            gst_confidence="confident" if row.gst_rate is not None else "missing",
+        )
+        row.tax_treatment = pricing.tax_treatment
+        row.gst_included_in_amount = pricing.gst_included_in_amount
+        row.pricing_confidence = pricing.pricing_confidence
+        row.pricing_breakdown = pricing.breakdown
+
+        # Update Purchase Price unless manually overridden (or reset via recalculate_prices)
+        if not explicit_pp and (recalculate_requested or row.purchase_price_source != "manual"):
+            row.purchase_price = pricing.purchase_price
+            row.purchase_price_source = pricing.purchase_price_source
+
+        # Update Sale Price unless manually overridden (or reset via recalculate_prices)
+        if not explicit_sp and (recalculate_requested or row.sale_price_source != "manual"):
+            if row.purchase_price_source == "manual" and row.purchase_price is not None:
+                row.sale_price = calculate_sale_price(row.purchase_price)
+                row.sale_price_source = "auto_calculated" if row.sale_price is not None else "missing"
+            else:
+                row.sale_price = pricing.sale_price
+                row.sale_price_source = pricing.sale_price_source
 
     row.is_manually_edited = True
     row.updated_at = datetime.now(timezone.utc)
@@ -153,7 +227,11 @@ def update_product_row(
     _run_validation(row)
 
     # If row was previously approved, reopen it on significant edit
-    significant_fields = {"product_name", "hsn_sac", "raw_quantity", "unit", "purchase_price", "gst_rate", "raw_taxable_amount"}
+    significant_fields = {
+        "product_name", "hsn_sac", "raw_quantity", "unit",
+        "purchase_price", "sale_price", "gst_rate",
+        "raw_taxable_amount", "raw_net_amount", "tax_treatment",
+    }
     if row.is_approved and bool(significant_fields & set(update_data.keys())):
         row.is_approved = False
         row.approved_at = None
@@ -308,12 +386,30 @@ def add_manual_product_row(
     )
     next_line = (last_row.line_number + 1) if last_row else 1
 
-    # Recalculate purchase price if not provided
-    purchase_price = payload.purchase_price
-    if purchase_price is None:
-        purchase_price = recalculate_purchase_price(
-            payload.raw_taxable_amount, payload.raw_quantity
-        )
+    # Compute GST-inclusive purchase price and 20% sale price if not manually supplied
+    pricing = compute_line_pricing(
+        quantity=payload.raw_quantity,
+        taxable_amount=payload.raw_taxable_amount,
+        net_amount=payload.raw_net_amount,
+        gst_rate=payload.gst_rate,
+        tax_treatment=payload.tax_treatment,
+        gst_included_in_amount=(payload.tax_treatment == "net_incl_gst"),
+        gst_confidence="confident" if payload.gst_rate is not None else "missing",
+    )
+
+    if payload.purchase_price is not None:
+        purchase_price = round_currency(payload.purchase_price)
+        pp_source = "manual"
+    else:
+        purchase_price = pricing.purchase_price
+        pp_source = pricing.purchase_price_source
+
+    if payload.sale_price is not None:
+        sale_price = round_currency(payload.sale_price)
+        sp_source = "manual"
+    else:
+        sale_price = calculate_sale_price(purchase_price) if purchase_price is not None else None
+        sp_source = "auto_calculated" if sale_price is not None else "missing"
 
     row = ProductRow(
         invoice_id=invoice_id,
@@ -327,9 +423,16 @@ def add_manual_product_row(
         purchase_price=purchase_price,
         gst_rate=payload.gst_rate,
         raw_taxable_amount=payload.raw_taxable_amount,
+        raw_net_amount=payload.raw_net_amount,
+        tax_treatment=pricing.tax_treatment,
+        gst_included_in_amount=pricing.gst_included_in_amount,
+        purchase_price_source=pp_source,
+        sale_price_source=sp_source,
+        pricing_confidence="confident" if payload.purchase_price is not None else pricing.pricing_confidence,
+        pricing_breakdown=pricing.breakdown,
         brand=payload.brand,
         group_name=payload.group_name,
-        sale_price=payload.sale_price,
+        sale_price=sale_price,
         is_manually_edited=True,
         review_status="needs_review",
     )

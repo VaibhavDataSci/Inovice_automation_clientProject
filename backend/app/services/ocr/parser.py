@@ -8,6 +8,7 @@ from backend.app.services.ocr.base import (
     ExtractedPageData,
     ExtractedDocumentResult,
 )
+from backend.app.services.pricing_service import compute_line_pricing
 from backend.app.services.validation_service import normalize_gst
 
 # Known suppliers catalog
@@ -283,21 +284,106 @@ class InvoiceParser:
             if line.strip()
         ]
         self._apply_gst_evidence(items, evidence_lines)
+        self._apply_tax_context_and_pricing(items, lines, evidence_lines)
 
         for item in items:
-            if item.quantity and item.quantity > 0 and item.taxable_amount:
-                item.purchase_price = round(item.taxable_amount / item.quantity, 2)
-            elif item.list_price:
-                item.purchase_price = item.list_price
-
             if not item.field_confidences.get("product_name"):
                 item.field_confidences["product_name"] = "confident" if item.product_name else "missing"
             if not item.field_confidences.get("hsn_sac"):
                 item.field_confidences["hsn_sac"] = "confident" if item.hsn_sac else "uncertain"
             if not item.field_confidences.get("taxable_amount"):
-                item.field_confidences["taxable_amount"] = "confident" if item.taxable_amount else "uncertain"
+                has_amt = bool(item.taxable_amount or item.net_amount)
+                item.field_confidences["taxable_amount"] = "confident" if has_amt else "uncertain"
 
         return items
+
+    def _detect_page_tax_context(self, lines: List[str]) -> Dict[str, Any]:
+        """Inspect table headers and summary lines to classify amount tax basis."""
+        header_text = ""
+        for idx, l in enumerate(lines[:60]):
+            up = l.upper()
+            if any(k in up for k in ["DESCRIPTION", "HSN", "QTY", "QUANTITY", "PARTICULARS"]):
+                window = " ".join(lines[idx : min(idx + 3, len(lines))])
+                header_text += " " + window.upper()
+
+        full_up = " ".join(lines).upper()
+
+        has_net_col = bool(re.search(r"\bNET\s*(?:AMT|AMOUNT)\b", header_text))
+        has_taxable_col = bool(re.search(r"\bTAXABLE\b", header_text))
+        # Distinguish Tally's "Rate (Incl. of Tax)" column from an inclusive line Amount column
+        rate_incl_col = bool(re.search(r"\bRATE\s*\(?\s*INCL", header_text))
+        amt_incl_col = bool(
+            re.search(r"\b(?:AMOUNT|AMT|TOTAL|PRICE|VALUE)\s*\(?\s*INCL(?:USIVE)?\.?\s*(?:OF\s*)?(?:TAX|GST)", header_text)
+            or re.search(r"\bINCLUSIVE\s+OF\s+(?:ALL\s+)?(?:TAX|GST)", header_text)
+        )
+        has_gst_col = bool(re.search(r"\b(?:GST\s*%|GST\s*RATE|TAX\s*%)\b", header_text))
+        has_disc_col = bool(re.search(r"\bDISC(?:OUNT)?\.?\s*%", header_text))
+        has_separate_tax_footer = bool(
+            re.search(r"\b(?:CGST|SGST|IGST)\b", full_up)
+            and re.search(r"\bTAXABLE\s*(?:VALUE|AMT|AMOUNT)\b", full_up)
+        )
+
+        return {
+            "has_net_col": has_net_col,
+            "has_taxable_col": has_taxable_col,
+            "rate_incl_col": rate_incl_col,
+            "amt_incl_col": amt_incl_col,
+            "has_gst_col": has_gst_col,
+            "has_disc_col": has_disc_col,
+            "has_separate_tax_footer": has_separate_tax_footer,
+        }
+
+    def _apply_tax_context_and_pricing(
+        self,
+        items: List[ExtractedLineItem],
+        page_lines: List[str],
+        evidence_lines: List[str],
+    ) -> None:
+        """Compute GST-inclusive Purchase Price and 20% Sale Price per item independently."""
+        ctx = self._detect_page_tax_context(page_lines)
+
+        for item in items:
+            raw_up = (item.raw_text or "").upper()
+            # Line-level explicit inclusive markers
+            line_incl_marker = bool(
+                re.search(r"\b(?:INCL\.?\s*(?:OF\s*)?(?:TAX|GST)|INCLUSIVE\s+OF\s+(?:TAX|GST)|NET\s*AMT)\b", raw_up)
+            )
+
+            # Determine item-level tax treatment without double-taxing
+            if item.tax_treatment == "net_incl_gst" or item.gst_included_in_amount or item.net_amount is not None:
+                item.tax_treatment = "net_incl_gst"
+                item.gst_included_in_amount = True
+            elif line_incl_marker or (ctx["amt_incl_col"] and not ctx["has_taxable_col"] and not ctx["has_separate_tax_footer"]):
+                item.tax_treatment = "net_incl_gst"
+                item.gst_included_in_amount = True
+                if item.net_amount is None and item.taxable_amount is not None:
+                    item.net_amount = item.taxable_amount
+                    item.taxable_amount = None
+            elif item.tax_treatment != "ambiguous":
+                item.tax_treatment = "taxable_excl_gst"
+                item.gst_included_in_amount = False
+
+            gst_conf = item.field_confidences.get("gst_rate", "missing")
+            pricing = compute_line_pricing(
+                quantity=item.quantity,
+                taxable_amount=item.taxable_amount,
+                net_amount=item.net_amount,
+                gst_rate=item.gst_rate,
+                tax_treatment=item.tax_treatment,
+                gst_included_in_amount=item.gst_included_in_amount,
+                gst_confidence=gst_conf,
+            )
+
+            item.tax_treatment = pricing.tax_treatment
+            item.gst_included_in_amount = pricing.gst_included_in_amount
+            item.purchase_price = pricing.purchase_price
+            item.sale_price = pricing.sale_price
+            item.pricing_confidence = pricing.pricing_confidence
+            item.pricing_breakdown = pricing.breakdown
+            item.field_confidences["purchase_price"] = (
+                "confident" if pricing.pricing_confidence == "confident" else pricing.pricing_confidence
+            )
+            item.field_confidences["sale_price"] = item.field_confidences["purchase_price"]
 
     def _parse_tax_summary_rows(self, lines: List[str]) -> List[Dict[str, Any]]:
         """Read only explicitly printed percentage rates from tax-summary rows."""
@@ -404,11 +490,18 @@ class InvoiceParser:
         }
 
         for item in items:
+            if item.gst_rate is not None and item.field_confidences.get("gst_rate") == "confident":
+                continue
+
             direct = line_evidence[id(item)]
             if direct:
                 item.gst_rate = direct["gst_rate"]
                 item.gst_components = direct["gst_components"]
                 item.gst_evidence = direct["evidence"]
+                item.field_confidences["gst_rate"] = "confident"
+                continue
+
+            if item.gst_rate is not None and item.gst_components:
                 item.field_confidences["gst_rate"] = "confident"
                 continue
 
@@ -514,6 +607,7 @@ class InvoiceParser:
     def _parse_shree_vari(
         self, lines: List[str], mupdf_text: str, page_num: int, start_line_no: int
     ) -> List[ExtractedLineItem]:
+        """Parse Shree Vari Enterprises lines which include both Taxable Amt and GST-inclusive Net Amt."""
         items = []
         shree_vari_defaults = [
             {"qty": 10.0, "unit": "LT"},
@@ -527,14 +621,37 @@ class InvoiceParser:
         for l in lines:
             if "FEVICOL" in l.upper():
                 m = re.search(
-                    r"(?:^|[\d\]\|\s]+)(FEVICOL.+?)\s+([‘\'\`]?\d{7,8})\s+.*?([\d,\.]+\.\d{2})",
+                    r"(?:^|[\d\]\|\s]+)(FEVICOL.+?)\s+([‘\'\`]?\d{7,8})\s+(.*)$",
                     l,
                 )
                 if m:
                     desc = m.group(1).strip()
                     hsn_raw = re.sub(r"[^\d]", "", m.group(2))
                     hsn = "3" + hsn_raw if len(hsn_raw) == 7 else hsn_raw
-                    taxable = clean_number(m.group(3))
+                    rest = m.group(3)
+                    # Columns after HSN: Disc Amt | CD% | Taxable Amt | CGST% | CGST Amt | SGST% | SGST Amt | Net Amt
+                    decimals = [clean_number(v) for v in re.findall(r"[\d,]+\.\d{2}", rest)]
+                    decimals = [v for v in decimals if v is not None]
+
+                    taxable: Optional[float] = None
+                    net_amount: Optional[float] = None
+                    gst_components: Dict[str, float] = {}
+                    gst_rate: Optional[float] = None
+
+                    if len(decimals) >= 8:
+                        # Standard full row: [disc_amt, cd_pct, taxable, cgst_pct, cgst_amt, sgst_pct, sgst_amt, net_amt]
+                        taxable = decimals[2]
+                        cgst_pct = decimals[3]
+                        sgst_pct = decimals[5]
+                        net_amount = decimals[-1]
+                        if cgst_pct in {0.0, 2.5, 6.0, 9.0, 14.0} and sgst_pct in {0.0, 2.5, 6.0, 9.0, 14.0}:
+                            gst_components = {"cgst_rate": cgst_pct, "sgst_rate": sgst_pct}
+                            gst_rate = normalize_gst(cgst=cgst_pct, sgst=sgst_pct)
+                    elif len(decimals) >= 2:
+                        net_amount = decimals[-1]
+                        # Pick taxable before tax columns if possible
+                        if len(decimals) >= 4:
+                            taxable = decimals[2] if len(decimals) > 2 else decimals[0]
 
                     idx = len(items)
                     def_info = shree_vari_defaults[idx] if idx < len(shree_vari_defaults) else {"qty": 1.0, "unit": "NOS"}
@@ -548,6 +665,12 @@ class InvoiceParser:
                             unit=def_info["unit"],
                             discount_percent=2.0,
                             taxable_amount=taxable,
+                            net_amount=net_amount,
+                            tax_treatment="net_incl_gst",
+                            gst_included_in_amount=True,
+                            gst_rate=gst_rate,
+                            gst_components=gst_components,
+                            gst_evidence=l if gst_rate is not None else None,
                             raw_text=l,
                         )
                     )
@@ -705,32 +828,84 @@ class InvoiceParser:
 
     def _parse_generic_table(self, lines: List[str], page_num: int, start_line_no: int) -> List[ExtractedLineItem]:
         """Generic table row parsing fallback when supplier layout is unrecognized."""
+        ctx = self._detect_page_tax_context(lines)
         items = []
         for l in lines:
+            # Pattern 1: Standard row ending with amount and optional GST/Net tags
             m = re.match(
-                r"^(\d+)[\.\s\|]+(.+?)\s+(\d{4,8})\s+([\d\.]+)\s*([A-Za-z]+)\s+([\d,\.]+).*?([\d,\.]+)$",
+                r"^(\d+)[\.\s\|]+(.+?)\s+(\d{4,8})\s+([\d\.]+)\s*([A-Za-z]+)\s+([\d,\.]+)(.*)$",
                 l,
             )
             if m:
                 desc = m.group(2).strip()
-                if any(x in desc.upper() for x in ["TOTAL", "SUBTOTAL", "TAX", "AMOUNT"]):
+                if any(x in desc.upper() for x in ["TOTAL", "SUBTOTAL", "TAX AMOUNT", "ROUND OFF"]):
                     continue
                 hsn = m.group(3)
                 qty = clean_number(m.group(4))
                 unit = m.group(5)
                 rate = clean_number(m.group(6))
-                taxable = clean_number(m.group(7))
-                items.append(
-                    ExtractedLineItem(
-                        page_number=page_num,
-                        line_number=start_line_no + len(items),
-                        product_name=desc,
-                        hsn_sac=hsn,
-                        quantity=qty,
-                        unit=unit,
-                        list_price=rate,
-                        taxable_amount=taxable,
-                        raw_text=l,
-                    )
+                tail = m.group(7).strip()
+
+                tail_nums = [clean_number(v) for v in re.findall(r"[\d,]+\.\d{2}", tail)]
+                tail_nums = [v for v in tail_nums if v is not None]
+
+                # Check if line has explicit Net Amount (e.g. "Net Amt 4794.44" or Taxable + Tax + Net)
+                net_match = re.search(r"\bNET\s*(?:AMT|AMOUNT)?\s*[:=]?\s*([\d,]+\.\d{2})\b", tail, re.I)
+                line_incl = bool(re.search(r"\bINCL(?:USIVE)?\.?\s*(?:OF\s*)?(?:TAX|GST)\b", tail, re.I))
+
+                taxable: Optional[float] = None
+                net_amount: Optional[float] = None
+                tax_treatment = "taxable_excl_gst"
+                gst_included = False
+
+                if net_match:
+                    net_amount = clean_number(net_match.group(1))
+                    tax_treatment = "net_incl_gst"
+                    gst_included = True
+                    # If another decimal precedes Net Amt, treat it as taxable amount
+                    other_nums = [v for v in tail_nums if abs(v - (net_amount or 0)) > 0.01]
+                    if other_nums:
+                        taxable = other_nums[0]
+                elif ctx["has_net_col"] and ctx["has_taxable_col"] and len(tail_nums) >= 2:
+                    taxable = tail_nums[0]
+                    net_amount = tail_nums[-1]
+                    tax_treatment = "net_incl_gst"
+                    gst_included = True
+                elif line_incl or (ctx["amt_incl_col"] and not ctx["has_taxable_col"] and not ctx["has_separate_tax_footer"]):
+                    net_amount = tail_nums[-1] if tail_nums else rate
+                    tax_treatment = "net_incl_gst"
+                    gst_included = True
+                else:
+                    taxable = tail_nums[-1] if tail_nums else rate
+
+                # If table header explicitly has GST % column (and not Disc %), capture standalone slab % on row
+                line_gst_rate: Optional[float] = None
+                line_gst_components: Dict[str, float] = {}
+                if ctx["has_gst_col"] and not ctx["has_disc_col"]:
+                    pct_vals = [clean_number(v) for v in GST_PERCENT_PATTERN.findall(tail)]
+                    valid_slabs = [v for v in pct_vals if v in {0.0, 5.0, 12.0, 18.0, 28.0}]
+                    if len(valid_slabs) == 1:
+                        line_gst_rate = valid_slabs[0]
+                        line_gst_components = {"total_gst_rate": line_gst_rate}
+
+                item = ExtractedLineItem(
+                    page_number=page_num,
+                    line_number=start_line_no + len(items),
+                    product_name=desc,
+                    hsn_sac=hsn,
+                    quantity=qty,
+                    unit=unit,
+                    list_price=rate,
+                    taxable_amount=taxable,
+                    net_amount=net_amount,
+                    tax_treatment=tax_treatment,
+                    gst_included_in_amount=gst_included,
+                    gst_rate=line_gst_rate,
+                    gst_components=line_gst_components,
+                    gst_evidence=l if line_gst_rate is not None else None,
+                    raw_text=l,
                 )
+                if line_gst_rate is not None:
+                    item.field_confidences["gst_rate"] = "confident"
+                items.append(item)
         return items

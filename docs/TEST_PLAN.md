@@ -27,6 +27,17 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
 
 ---
 
+- [x] **GST-Inclusive Purchase Price & 20% Sale Price Suite** (`tests/test_gst_pricing.py`):
+  - Krishna Woodlam (₹3,150, 18% GST, qty 9 $\rightarrow$ ₹413.00 purchase, ₹495.60 sale).
+  - Krishna Enterprises (7 lines calculated independently at 18% GST).
+  - Shree Vari Enterprises (explicit GST-inclusive Net Amount $\div$ qty without double-taxing).
+  - Shreenathji Apex (5% GST on Inv `40/26-27`, 18% GST on Inv `43/26-27` & `45/26-27`).
+  - Mixed GST rates across product lines in one invoice (5%, 12%, 18%).
+  - Generic GST-inclusive column detection and conflicting Net vs Taxable+GST ambiguity handling.
+  - Missing/ambiguous tax evidence (never assumes 18%; sets prices to `None` and blocks approval until resolved).
+  - Zero/negative/missing quantity guard and `ROUND_HALF_UP` 2-decimal precision.
+  - Manual price override preservation across input edits, OCR re-extraction retries, and explicit reset-to-auto + 29-col export verification.
+
 ## 2. Track 2: Store Details Test Specifications
 
 ### A. Extraction & Entity Resolution Tests (Phase 2 — COMPLETED)
