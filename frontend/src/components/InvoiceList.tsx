@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { Invoice } from '../types';
 import ExtractedProductsModal from './ExtractedProductsModal';
+import { apiFetch } from '../utils/api';
 
 interface InvoiceListProps {
   invoices: Invoice[];
@@ -67,7 +68,7 @@ export default function InvoiceList({
   const handleRetry = async (invoiceId: string) => {
     setRetryingId(invoiceId);
     try {
-      const res = await fetch(`/api/invoices/${invoiceId}/retry`, { method: 'POST' });
+      const res = await apiFetch(`/api/invoices/${invoiceId}/retry`, { method: 'POST' });
       if (res.ok) {
         onRefresh();
       }
@@ -81,7 +82,7 @@ export default function InvoiceList({
   const handleExtract = async (inv: Invoice) => {
     setExtractingId(inv.id);
     try {
-      const res = await fetch(`/api/invoices/${inv.id}/extract`, { method: 'POST' });
+      const res = await apiFetch(`/api/invoices/${inv.id}/extract`, { method: 'POST' });
       if (res.ok) {
         const summary = await res.json();
         onRefresh();
@@ -115,7 +116,7 @@ export default function InvoiceList({
     if (!invoiceToDelete) return;
     setIsDeleting(true);
     try {
-      const res = await fetch(`/api/invoices/${invoiceToDelete.id}`, { method: 'DELETE' });
+      const res = await apiFetch(`/api/invoices/${invoiceToDelete.id}`, { method: 'DELETE' });
       if (res.ok) {
         setInvoiceToDelete(null);
         onRefresh();

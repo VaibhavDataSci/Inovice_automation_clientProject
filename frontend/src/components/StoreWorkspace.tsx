@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { Store, StoreListResponse, StoreUpdate, StoreInvoiceLink } from '../types';
 import StoreExportDashboard from './StoreExportDashboard';
+import { apiFetch } from '../utils/api';
 
 // ---------------------------------------------------------------------------
 // Constants & Validation Rules
@@ -504,7 +505,7 @@ function StoreDetailPanel({
         ...edits,
         expected_updated_at: store.updated_at,
       };
-      const res = await fetch(`/api/stores/${store.id}`, {
+      const res = await apiFetch(`/api/stores/${store.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -532,7 +533,7 @@ function StoreDetailPanel({
   const handleApprove = async () => {
     setApproving(true);
     try {
-      const res = await fetch(`/api/stores/${store.id}/approve`, { method: 'POST' });
+      const res = await apiFetch(`/api/stores/${store.id}/approve`, { method: 'POST' });
       if (!res.ok) {
         const err = await res.json();
         const blocking: string[] = err.detail?.blocking_fields ?? [];
@@ -555,7 +556,7 @@ function StoreDetailPanel({
   const handleReopen = async () => {
     setReopening(true);
     try {
-      const res = await fetch(`/api/stores/${store.id}/reopen`, { method: 'POST' });
+      const res = await apiFetch(`/api/stores/${store.id}/reopen`, { method: 'POST' });
       if (!res.ok) {
         const err = await res.json();
         throw new Error(err.detail ?? 'Reopen failed');
@@ -572,7 +573,7 @@ function StoreDetailPanel({
   const handleSetPrimaryInvoice = async (link: StoreInvoiceLink) => {
     setSettingPrimary(link.id);
     try {
-      const res = await fetch(`/api/stores/${store.id}/set-primary-invoice/${link.id}`, {
+      const res = await apiFetch(`/api/stores/${store.id}/set-primary-invoice/${link.id}`, {
         method: 'POST',
       });
       if (!res.ok) {
@@ -594,7 +595,7 @@ function StoreDetailPanel({
   const handleKeepSeparate = async () => {
     setResolvingDup(true);
     try {
-      const res = await fetch(`/api/stores/${store.id}/resolve-duplicate`, {
+      const res = await apiFetch(`/api/stores/${store.id}/resolve-duplicate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'keep_separate' }),
@@ -616,7 +617,7 @@ function StoreDetailPanel({
     }
     setResolvingDup(true);
     try {
-      const res = await fetch(`/api/stores/${store.id}/resolve-duplicate`, {
+      const res = await apiFetch(`/api/stores/${store.id}/resolve-duplicate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'merge_into', target_store_id: mergeTargetId }),
@@ -1207,7 +1208,7 @@ export default function StoreWorkspace({ dataVersion = 0 }: { dataVersion?: numb
     try {
       const url =
         selectedStatus !== 'all' ? `/api/stores?status=${selectedStatus}` : '/api/stores';
-      const res = await fetch(url);
+      const res = await apiFetch(url);
       if (res.ok) {
         const data: StoreListResponse = await res.json();
         setStores(data.items);

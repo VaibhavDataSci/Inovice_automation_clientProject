@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { X, AlertTriangle, Package, FileText } from 'lucide-react';
 import { Invoice, ProductRow, ProductRowListResponse } from '../types';
+import { apiFetch } from '../utils/api';
 
 interface ExtractedProductsModalProps {
   invoice: Invoice | null;
@@ -31,7 +32,7 @@ export default function ExtractedProductsModal({
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/invoices/${invoice.id}/products`);
+      const res = await apiFetch(`/api/invoices/${invoice.id}/products`);
       if (!res.ok) {
         throw new Error(`Failed to load extracted products (${res.status})`);
       }

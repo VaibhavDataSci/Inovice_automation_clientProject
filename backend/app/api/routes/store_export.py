@@ -13,6 +13,8 @@ from fastapi import APIRouter, Depends, HTTPException, status, Response
 from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
+from backend.app.api.dependencies.auth import require_authenticated_user
+from backend.app.models.auth import User
 from backend.app.models.store_export import StoreExportBatch
 from backend.app.schemas.store_export import (
     StoreExportGenerateRequest,
@@ -54,6 +56,7 @@ def preview_store_export(
 def generate_store_export(
     payload: StoreExportGenerateRequest,
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_authenticated_user),
 ):
     """Generates the authoritative 18-column cust.xlsx workbook.
 
@@ -70,7 +73,7 @@ def generate_store_export(
             store_ids=payload.store_ids,
             invoice_selections=payload.invoice_selections,
             storage=storage,
-            exported_by=payload.exported_by or "user",
+            exported_by=payload.exported_by or current_user.email,
         )
     except ValueError as e:
         raise HTTPException(

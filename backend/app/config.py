@@ -37,6 +37,31 @@ class Settings(BaseSettings):
     synthetic_mobile_start: Optional[str] = None
     synthetic_mobile_end: Optional[str] = None
 
+    # Authentication & Session Security
+    auth_enabled: bool = True
+    auth_secret_key: Optional[str] = None
+    session_cookie_name: str = "invoice_session"
+    csrf_cookie_name: str = "invoice_csrf"
+    session_ttl_minutes: int = 480  # 8 hours
+    session_cookie_secure: Optional[bool] = None
+    session_cookie_samesite: str = "lax"
+    csrf_enabled: bool = True
+    login_rate_limit_max_attempts: int = 5
+    login_rate_limit_window_seconds: int = 300
+    password_reset_token_ttl_minutes: int = 30
+
+    @property
+    def effective_cookie_secure(self) -> bool:
+        """Use Secure cookies automatically in production unless explicitly overridden."""
+        if self.session_cookie_secure is not None:
+            return self.session_cookie_secure
+        return self.environment.strip().lower() == "production"
+
+    @property
+    def effective_cookie_samesite(self) -> str:
+        val = (self.session_cookie_samesite or "lax").strip().lower()
+        return val if val in {"lax", "strict", "none"} else "lax"
+
     model_config = SettingsConfigDict(
         env_file=(str(ROOT_DIR / ".env"), ".env", "../.env"),
         env_file_encoding="utf-8",

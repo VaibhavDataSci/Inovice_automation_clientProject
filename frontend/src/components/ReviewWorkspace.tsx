@@ -20,6 +20,7 @@ import {
 import { Invoice, ProductRow, ProductRowUpdate, ReviewSummaryResponse } from '../types';
 import ExpandedProductEditor from './ExpandedProductEditor';
 import { computeWorkingPricing } from '../utils/pricing';
+import { apiFetch } from '../utils/api';
 
 interface ReviewWorkspaceProps {
   invoice: Invoice;
@@ -101,7 +102,7 @@ export default function ReviewWorkspace({
   // Fetch product rows
   const fetchRows = useCallback(async () => {
     try {
-      const res = await fetch(`/api/invoices/${invoice.id}/products`);
+      const res = await apiFetch(`/api/invoices/${invoice.id}/products`);
       if (res.ok) {
         const data = await res.json();
         setRows(data.items);
@@ -114,7 +115,7 @@ export default function ReviewWorkspace({
   // Fetch review summary
   const fetchSummary = useCallback(async () => {
     try {
-      const res = await fetch(`/api/invoices/${invoice.id}/review-summary`);
+      const res = await apiFetch(`/api/invoices/${invoice.id}/review-summary`);
       if (res.ok) {
         const data: ReviewSummaryResponse = await res.json();
         setSummary(data);
@@ -193,7 +194,7 @@ export default function ReviewWorkspace({
 
     setSavingRowId(rowId);
     try {
-      const res = await fetch(`/api/invoices/${invoice.id}/products/${rowId}`, {
+      const res = await apiFetch(`/api/invoices/${invoice.id}/products/${rowId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(edits),
@@ -240,7 +241,7 @@ export default function ReviewWorkspace({
 
     setApprovingRowId(rowId);
     try {
-      const res = await fetch(`/api/invoices/${invoice.id}/products/${rowId}/approve`, {
+      const res = await apiFetch(`/api/invoices/${invoice.id}/products/${rowId}/approve`, {
         method: 'POST',
       });
 
@@ -267,7 +268,7 @@ export default function ReviewWorkspace({
   // Reopen an approved row
   const handleReopenRow = async (rowId: string) => {
     try {
-      const res = await fetch(`/api/invoices/${invoice.id}/products/${rowId}/reopen`, {
+      const res = await apiFetch(`/api/invoices/${invoice.id}/products/${rowId}/reopen`, {
         method: 'POST',
       });
       if (res.ok) {
@@ -287,7 +288,7 @@ export default function ReviewWorkspace({
     if (!window.confirm(`Are you sure you want to remove item #${lineNum}?`)) return;
 
     try {
-      const res = await fetch(`/api/invoices/${invoice.id}/products/${rowId}`, {
+      const res = await apiFetch(`/api/invoices/${invoice.id}/products/${rowId}`, {
         method: 'DELETE',
       });
       if (res.ok) {
@@ -319,7 +320,7 @@ export default function ReviewWorkspace({
         page_number: newRowData.page_number,
       };
 
-      const res = await fetch(`/api/invoices/${invoice.id}/products`, {
+      const res = await apiFetch(`/api/invoices/${invoice.id}/products`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -364,7 +365,7 @@ export default function ReviewWorkspace({
         if (bulkBrand) updates.brand = bulkBrand;
         if (bulkGroup) updates.group_name = bulkGroup;
 
-        await fetch(`/api/invoices/${invoice.id}/products/${row.id}`, {
+        await apiFetch(`/api/invoices/${invoice.id}/products/${row.id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(updates),
@@ -386,7 +387,7 @@ export default function ReviewWorkspace({
   // Mark invoice reviewed
   const handleMarkInvoiceReviewed = async () => {
     try {
-      const res = await fetch(`/api/invoices/${invoice.id}/mark-reviewed`, { method: 'POST' });
+      const res = await apiFetch(`/api/invoices/${invoice.id}/mark-reviewed`, { method: 'POST' });
       if (res.ok) {
         const data = await res.json();
         setBannerMessage({

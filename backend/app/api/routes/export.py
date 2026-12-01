@@ -12,6 +12,8 @@ from fastapi import APIRouter, Depends, HTTPException, status, Response
 from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
+from backend.app.api.dependencies.auth import require_authenticated_user
+from backend.app.models.auth import User
 from backend.app.models.approval import ExportBatch
 from backend.app.schemas.export import (
     ExportPreviewRequest,
@@ -50,6 +52,7 @@ def preview_export(
 def generate_export(
     payload: ExportGenerateRequest,
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_authenticated_user),
 ):
     """Generates the authoritative 29-column Excel workbook.
 
@@ -66,7 +69,7 @@ def generate_export(
             invoice_ids=payload.invoice_ids,
             db=db,
             storage=storage,
-            exported_by=payload.exported_by or "user",
+            exported_by=payload.exported_by or current_user.email,
         )
     except ValueError as e:
         raise HTTPException(

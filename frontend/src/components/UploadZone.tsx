@@ -1,6 +1,7 @@
 import { useState, useRef, DragEvent, ChangeEvent } from 'react';
 import { UploadCloud, FileText, X, AlertTriangle, CheckCircle2, Loader2, ArrowUpRight } from 'lucide-react';
 import { UploadBatchResponse, UploadItemResult } from '../types';
+import { apiFetch } from '../utils/api';
 
 interface UploadZoneProps {
   onUploadComplete: () => void;
@@ -112,7 +113,7 @@ export default function UploadZone({ onUploadComplete }: UploadZoneProps) {
 
     try {
       setUploadProgress(50);
-      const res = await fetch('/api/invoices/upload', {
+      const res = await apiFetch('/api/invoices/upload', {
         method: 'POST',
         body: formData,
       });

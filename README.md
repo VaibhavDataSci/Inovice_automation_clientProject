@@ -3,7 +3,28 @@
 A web application that extracts product details from scanned supplier tax invoices (Indian GST format), normalizes varied vendor layouts through a human-in-the-loop review workspace, and exports approved product rows into an authoritative 29-column Excel master workbook (`Item Import` sheet).
 
 > [!IMPORTANT]
-> **No authentication is implemented.** Run only on a trusted local network. Authentication must be added before any internet-facing or production deployment.
+> **Authentication Enabled**: All invoice, PDF, review, store, and Excel export endpoints require an authenticated session (`ADMIN` or `CLIENT`) via HTTP-only cookies and CSRF protection. No public registration is enabled — accounts are provisioned by an administrator.
+
+---
+
+## Initial Administrator Setup & Local Auth
+
+After setting up the Python virtual environment and `.env` (`cp .env.example .env`), create the first (and only bootstrap) administrator account:
+
+```bash
+# Interactive prompt (recommended)
+.venv/bin/python -m backend.app.cli.create_admin
+
+# Non-interactive / Docker Compose container execution
+INITIAL_ADMIN_EMAIL="admin@company.com" \
+INITIAL_ADMIN_NAME="Company Admin" \
+INITIAL_ADMIN_PASSWORD="<strong-password-min-8-chars>" \
+.venv/bin/python -m backend.app.cli.create_admin
+```
+
+- Attempting to run the bootstrap script when an `ADMIN` user already exists is refused safely.
+- Sign in on the frontend login screen (`http://localhost:5173` in dev), open **Users** in the top header to create up to 1–3 `CLIENT` or `ADMIN` operator accounts, deactivate accounts, or issue single-use password reset tokens.
+- For production deployment (`ENVIRONMENT=production`), set `AUTH_SECRET_KEY` to a random 32+ character string (`python -c "import secrets; print(secrets.token_hex(32))"`). Secure cookies (`Secure=True`) are enabled automatically behind HTTPS (e.g., Caddy + Docker Compose on a single origin).
 
 ---
 
@@ -214,10 +235,9 @@ python scripts/backup_restore.py restore backups/backup_20261113_143000.tar.gz
 
 | Limitation | Impact | Mitigation Path |
 |------------|--------|----------------|
-| No authentication/authorization | Anyone on the network can access all data | Add JWT or session auth before production |
-| SQLite — no row-level locking | > 3 concurrent writers may conflict | Switch to PostgreSQL (connection string change only) |
-| Shree Vari Enterprises (Page 4): 4 of 6 items missing taxable amount in source scan | Those 4 rows flagged RED; require manual entry | Expected behavior — source document quality issue |
-| No CSRF protection on DELETE/PATCH | Potential CSRF attack if exposed to web | Add CSRF tokens before internet-facing deployment |
+| SQLite — no row-level locking | > 3 concurrent writers may conflict | Switch to PostgreSQL (`DATABASE_URL=postgresql://...`) in Docker Compose |
+| In-memory IP rate-limit burst cache | Shared across single worker only (DB account lockout still enforces multi-worker limit) | Use Caddy rate-limiting or single/multi-worker Postgres lockout |
+| No external SMTP email delivery | Password reset tokens are issued by Admin in UI and shared out-of-band | Suitable for 1–3 user closed client deployment |
 | No LibreOffice/Excel UI test of .xlsx | Visual rendering unverified | Manual spot-check recommended before client handoff |
 
 ---
@@ -234,11 +254,13 @@ python scripts/backup_restore.py restore backups/backup_20261113_143000.tar.gz
 ## Environment Variables (`.env`)
 
 ```bash
-# Copy from .env.example and adjust if needed
+# Copy from .env.example and customize — never commit real secrets
+ENVIRONMENT=development
 DATABASE_URL=sqlite:///./data/app.db
-STORAGE_ROOT=data/storage
-MAX_UPLOAD_SIZE_MB=50
-OCR_DPI=200
+AUTH_SECRET_KEY=            # Required (>=32 random chars) in production
+SESSION_TTL_MINUTES=480
+SESSION_COOKIE_SECURE=      # Auto-true in production, false in dev
+SESSION_COOKIE_SAMESITE=lax
 ```
 
 ---

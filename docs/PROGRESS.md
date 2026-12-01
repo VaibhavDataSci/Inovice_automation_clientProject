@@ -3,14 +3,15 @@
 The coding agent must update this file at the end of every work session. Do not claim completion without test evidence.
 
 ## Current status
-- **Active Module**: Product Details Extraction Module (Track 1)
-- **Current Phase**: Change Request — GST-Inclusive Purchase Price & Automatic 20% Sale Price Calculation (**COMPLETED**)
+- **Active Module**: Authentication & Unified Platform (Track 1 + Track 2)
+- **Current Phase**: Secure Client Authentication Implementation (**COMPLETED**)
 - **Baseline Status**:
-  - **Track 1 (Product Details Extraction)**: Fully operational. Centralized `pricing_service.py` computes GST-inclusive unit Purchase Price (`(Taxable × (1 + GST/100)) ÷ Qty` or `Net Amt ÷ Qty` when net already includes GST, using `Decimal` `ROUND_HALF_UP` to 2 decimal places) and auto-populates `Sale Price = Purchase Price × 1.20`. Ambiguous/missing tax evidence never assumes 18% GST and flags rows (`needs_review`). `ReviewWorkspace.tsx` and `ExpandedProductEditor.tsx` show calculation breakdowns, detected GST rate, whether GST was already included, `Auto` vs `Manual` provenance badges, and preserve manual overrides across edits and OCR retries. 29-column `Item Import` export preserved intact.
+  - **Authentication & Access Control**: Enabled application-wide with `ADMIN` and `CLIENT` roles, Argon2id password hashing (`argon2-cffi`), PostgreSQL/SQLite persistent DB sessions (`user_sessions`), HTTP-only `invoice_session` cookies, double-submit `invoice_csrf` + `X-CSRF-Token` verification, login brute-force rate limiting + DB lockout, single-use admin-issued password reset tokens, and one-time initial-admin CLI setup (`python -m backend.app.cli.create_admin`). All sensitive invoice, product, store, PDF, and export endpoints are protected; only `/`, `/api/health`, `/api/auth/login`, and `/api/auth/password-reset/confirm` remain public.
+  - **Track 1 (Product Details Extraction)**: Fully operational. Centralized `pricing_service.py` computes GST-inclusive unit Purchase Price (`(Taxable × (1 + GST/100)) ÷ Qty` or `Net Amt ÷ Qty` when net already includes GST, using `Decimal` `ROUND_HALF_UP` to 2 decimal places) and auto-populates `Sale Price = Purchase Price × 1.20`. 29-column `Item Import` export preserved intact.
   - **Track 2 (Store Details Extraction)**: Fully operational and preserved without regressions.
-  - **Full test suite**: **268 tests passing (100% green)** across 13 test modules (including 20 dedicated tests in `tests/test_gst_pricing.py`).
-  - **Frontend build**: Production build passes cleanly with 0 TypeScript errors (`tsc -b && vite build` in 1.41s).
-  - **Status**: **All Phases (0 to 6), Enhancements & Change Requests Completed**.
+  - **Full test suite**: **285 tests passing (100% green)** across 14 test modules (including 14 dedicated security & workflow tests in `tests/test_auth.py`).
+  - **Frontend build**: Production build passes cleanly with 0 TypeScript errors (`tsc -b && vite build` in 1.43s).
+  - **Status**: **All Phases (0 to 6), Change Requests & Authentication Implementation Completed**.
 - **Last updated**: 2026-12-01
 
 ---
@@ -72,6 +73,31 @@ The coding agent must update this file at the end of every work session. Do not 
 
 ## Session log
 
+### Secure Client Authentication Implementation (2026-12-01)
+
+#### Features & Security Controls Delivered
+- **Models & Migration (`backend/app/models/auth.py`, `backend/app/database.py::migrate_auth_schema`)**:
+  - Added `users` (`ADMIN | CLIENT`, Argon2id hashes, lockout counters), `user_sessions` (HMAC-SHA256 hashed tokens, bound `csrf_token`, expiry & revocation), and `password_reset_tokens` (single-use, short-lived hashed tokens).
+  - Idempotent migration creates auth tables cleanly without altering existing `invoices`, `product_rows`, `stores`, or export history.
+- **Auth Service, Dependencies & Routes (`backend/app/services/auth_service.py`, `backend/app/api/dependencies/auth.py`, `backend/app/api/routes/auth.py`, `backend/app/main.py`)**:
+  - HTTP-only `invoice_session` cookie (`SameSite=Lax`, auto `Secure=True` in production) and double-submit `invoice_csrf` + `X-CSRF-Token` validation on all unsafe methods.
+  - Dual sliding-window IP/email rate limiting + persistent DB per-account lockout (`HTTP 429` + `Retry-After`) and timing-equalized failed login responses (`HTTP 401`).
+  - Protected all `invoices`, `review`, `export`, `stores`, `store_export`, PDF streaming/download, and Excel export download endpoints; kept only `/`, `/api/health`, `/api/auth/login`, and `/api/auth/password-reset/confirm` public.
+  - Admin endpoints (`GET/POST /api/auth/admin/users`, `deactivate`, `activate`, `reset-password`, `reset-token`) restricted strictly to `ADMIN` (`HTTP 403` for `CLIENT`).
+  - Immediate session revocation on logout, account deactivation, password change, and password reset.
+- **Initial Admin CLI & Config (`backend/app/cli/create_admin.py`, `backend/app/config.py`, `.env.example`)**:
+  - Added `python -m backend.app.cli.create_admin` reading credentials from interactive `getpass` or `INITIAL_ADMIN_*` env vars, refusing creation of multiple initial admins, with no default credentials in source code.
+  - Enforces strong `AUTH_SECRET_KEY` (>= 32 chars) when `ENVIRONMENT=production`; single-origin Docker Compose + Caddy compatible.
+- **Frontend Auth UI (`frontend/src/utils/api.ts`, `frontend/src/components/LoginPage.tsx`, `frontend/src/components/AccountAndUsersModals.tsx`, `frontend/src/App.tsx`, and all component API calls)**:
+  - Clean Login page (email, password show/hide toggle, error & session-expired notices, reset-token confirmation tab), session restoration on refresh (`GET /api/auth/me`), logout button, Change Password modal, and Admin Users management modal.
+  - Zero tokens or passwords stored in `localStorage` or `sessionStorage`.
+
+#### Test Results
+- **Backend Test Suite (`.venv/bin/pytest -q`)**: **285 passed, 0 failed** (19 warnings) in 163.77s across all 14 test modules (all existing suites executed with real authentication & CSRF enabled, plus 14 new security/auth tests in `tests/test_auth.py`).
+- **Frontend Production Build (`npm --prefix frontend run build`)**: `tsc -b && vite build` passed cleanly with 0 errors in 1.43s.
+
+---
+
 ### Change Request — GST-Inclusive Purchase Price & Automatic 20% Sale Price Calculation (2026-12-01)
 
 #### Features & Safeguards Delivered
@@ -88,8 +114,21 @@ The coding agent must update this file at the end of every work session. Do not 
   - Auto-populates both Purchase Price and Sale Price (`+20%`), displays calculation breakdown card, detected GST rate & tax basis badge, `Auto` vs `Manual` provenance badges, and flags uncertain rows for human verification.
 
 #### Test Results
-- **Automated Tests**: 268 passed (100% green) across 13 test modules (including 20 dedicated tests in `tests/test_gst_pricing.py` covering Krishna Woodlam, Krishna Enterprises, Shree Vari Enterprises, and Shreenathji Apex).
-- **Frontend Build**: `tsc -b && vite build` passed cleanly with 0 errors in 1.41s.
+- **Automated Tests**: 271 passed (100% green) across 13 test modules (including 23 dedicated tests in `tests/test_gst_pricing.py` covering Krishna Woodlam, Krishna Enterprises, Shree Vari Enterprises, Shreenathji Apex, all 59 extracted rows & 29-col Excel export, and idempotent legacy DB pricing backfill).
+- **Frontend Build**: `tsc -b && vite build` passed cleanly with 0 errors in 1.67s.
+
+### Bug Fix — Legacy DB Pricing Backfill & UI Auto-Calculation State (2026-12-01)
+
+#### Root Causes Fixed
+1. **Unmigrated Legacy `product_rows` Records (`backend/app/database.py`, `backend/app/models/product_row.py`)**:
+   - `migrate_product_pricing_columns()` previously only executed `ALTER TABLE ADD COLUMN` with defaults (`pricing_confidence = 'uncertain'`, `pricing_breakdown = NULL`), leaving existing DB rows (e.g., Krishna Woodlam `802 GL PBDL` at `Purchase Price = 350.0`, `Sale Price = NULL`) untouched.
+   - Added idempotent `backfill_legacy_product_pricing(bind)` invoked by `migrate_product_pricing_columns(bind)` to recalculate non-approved rows where `pricing_breakdown is None` (handling both SQL `NULL` and JSON `'null'` via `JSON(none_as_null=True)`), preserving manual price overrides and re-running validation warnings.
+   - Re-extracted live database invoice `4c333ca99df240a0870069a2f526bb06` (`reference/IMG_20261104_0002_NEW.pdf`); verified all 59 rows populated with `0` missing `purchase_price`, `0` missing `sale_price`, and `0` uncertain rows.
+2. **Frontend Auto-Preview vs Manual Override State (`frontend/src/utils/pricing.ts`, `frontend/src/components/ReviewWorkspace.tsx`, `frontend/src/components/ExpandedProductEditor.tsx`)**:
+   - Extracted shared `computeWorkingPricing(row, edits)` helper. `ReviewWorkspace.tsx` no longer writes auto-calculated `purchase_price`/`sale_price` into `editStates` when input fields (`raw_quantity`, `raw_taxable_amount`, `raw_net_amount`, `gst_rate`, `tax_treatment`) change, preventing `PATCH` requests from falsely marking auto-calculated prices as `"manual"`.
+   - `ExpandedProductEditor.tsx` and `ReviewWorkspace.tsx` now read live `workingPricing` state for tax basis badges, uncertain warnings, Reset to Auto previews, `Net Amount` vs `Taxable Amount` input selection, and live Calculation Breakdown cards.
+3. **Manual Purchase Price Confidence (`backend/app/api/routes/review.py`)**:
+   - Manual `purchase_price` updates now set `pricing_confidence = "confident"` (when `gst_rate` is present) and refresh `pricing_breakdown`, and `raw_net_amount`, `tax_treatment`, and `sale_price` trigger reopening on previously approved rows.
 
 ---
 

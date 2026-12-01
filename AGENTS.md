@@ -41,6 +41,7 @@ If a file or source attachment is unavailable, say so. Do not invent its content
 - **Independent workflows**: Product and Store extraction have completely independent review workspaces, approval states, and Excel export batches.
 - **Cascade Invoice Deletion & Historical Export Preservation**: Deleting an invoice permanently removes its `ProductRow` records and `StoreInvoiceLink` associations in a single database transaction. If a linked `Store` has remaining active invoices, retain the Store and reassign primary invoice deterministically (`linked_at` ascending) if the primary was deleted. If no active invoice associations remain, remove the Store from active Store Details (hard-delete if unexported; archive via `is_active = False` if referenced by historical `StoreExportItem` records). Never delete or alter historical `ExportBatch`, `StoreExportBatch`, or generated `.xlsx` files when a source invoice is deleted.
 - **Do not commit secrets, customer invoices, or production data**.
+- **Authentication & Access Control**: All invoice, product, store, PDF, and export endpoints require an active authenticated session (`invoice_session` HTTP-only cookie) and CSRF validation (`X-CSRF-Token`) on unsafe methods. Only `ADMIN` users may manage accounts. No public registration, social login, or hardcoded credentials in source code.
 - **Stop and ask a focused question** if any requirement is ambiguous or conflicting.
 - **Work one approved phase at a time**: Follow the phase-wise development plan and obtain user approval before starting the next phase.
 

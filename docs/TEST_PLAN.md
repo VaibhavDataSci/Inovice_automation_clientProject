@@ -175,3 +175,18 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
 - Sequential allocation, collision avoidance against pre-existing actual/manual numbers, persistence across repeated exports, and `@` text formatting in `cust.xlsx`.
 - Concurrency test (`ThreadPoolExecutor`) verifying 10 parallel allocations produce 10 unique sequential 10-digit identifiers starting with `1–5`.
 - Manual replacement and OCR replacement permanently retire the old synthetic identifier (`status='retired'`), prevent reuse, and leave previous export workbooks unchanged.
+
+
+---
+
+## Client Authentication & Security Test Coverage (`tests/test_auth.py`)
+- Argon2id password hashing (`$argon2id$`) and timing-equalized invalid email / wrong password rejection (`HTTP 401`).
+- Unauthenticated access blocked (`HTTP 401`) across all invoice, PDF file, review, product, store, and Excel export routes while `/` and `/api/health` stay public.
+- Successful login sets `HttpOnly`, `SameSite=Lax` session cookie (`Secure` in `ENVIRONMENT=production`) and restores session via `GET /api/auth/me`.
+- Server-side session revocation on logout (`POST /api/auth/logout`) and session expiry (`HTTP 401`).
+- Double-submit CSRF enforcement (`HTTP 403` on missing/mismatched `X-CSRF-Token` for unsafe methods).
+- Brute-force login rate limiting & DB account lockout (`HTTP 429` + `Retry-After`).
+- RBAC enforcement: `CLIENT` users blocked from `/api/auth/admin/*` (`HTTP 403`) while able to run full invoice/product/store/export workflows.
+- Admin user creation, deactivation (immediate session revocation + login rejection), self-deactivation guard, password change, and single-use password reset token confirmation + reuse rejection.
+- One-time initial admin CLI bootstrap (`backend.app.cli.create_admin`) preventing creation of multiple initial administrators.
+- Idempotent `migrate_auth_schema` verifying existing business data remains intact.

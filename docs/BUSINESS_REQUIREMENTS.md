@@ -177,3 +177,20 @@ Both tracks share the same upload interface, PDF storage, deduplication, and OCR
 - **Numbering Convention**: Synthetic 10-digit identifiers are allocated **sequentially** within a client-approved range (`SYNTHETIC_MOBILE_START` to `SYNTHETIC_MOBILE_END`) and may start **only** with `1`, `2`, `3`, `4`, or `5` (never `6`, `7`, `8`, `9`, or `0`).
 - **Disabled by Default**: Configuration is disabled until the client sets `SYNTHETIC_MOBILE_START` and `SYNTHETIC_MOBILE_END`. If an export includes any supplier missing a mobile number while unconfigured, the export is blocked with a configuration error. Exports where all selected suppliers already have valid 10-digit mobile numbers proceed normally.
 - **Persistence & Permanent Retirement**: Assigned synthetic identifiers are persisted on `stores.mobile_no` (`mobile_source = 'synthetic_placeholder'`) and `synthetic_mobile_allocations`, reused across subsequent exports, and permanently retired (never reused) if replaced by a manual or OCR-extracted number.
+
+---
+
+## 11. Client Authentication & Access Control
+
+- **Single-Company Closed Access**: Built for **Sri Jain Plywoods & Glasses** (1–3 users initially). Public self-registration, social/OAuth login, and multi-tenant isolation are explicitly out of scope.
+- **Role-Based Access**:
+  - `ADMIN`: Full operational access plus user account management (create users, activate/deactivate accounts, issue single-use password reset tokens, reset user passwords).
+  - `CLIENT`: Full invoice upload, OCR extraction, Product/Store review, approval, PDF access, and Excel export access; blocked from admin user-management endpoints (`HTTP 403`).
+- **Session Security**:
+  - Passwords hashed with Argon2id (`argon2-cffi`).
+  - Persistent server-managed sessions backed by `user_sessions` (SQLite/PostgreSQL compatible) and HTTP-only session cookies (`invoice_session`) with `SameSite=Lax` and automatic `Secure=True` in production.
+  - CSRF protection (`invoice_csrf` cookie + `X-CSRF-Token` header verified against the server session) on all state-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`).
+  - Brute-force protection combining IP/account rate limiting and persistent DB account lockout (`HTTP 429` + `Retry-After`).
+  - Immediate session revocation on logout, account deactivation, password change, and password reset.
+- **Protected Resources**: All invoice, product, store, export, batch history, and PDF streaming/download endpoints reject unauthenticated requests (`HTTP 401`). Only `/`, `/api/health`, `/api/auth/login`, and `/api/auth/password-reset/confirm` are public.
+- **Initial Administrator Setup**: Provisioned securely once via CLI (`python -m backend.app.cli.create_admin`) using interactive prompts or environment variables, blocking creation of multiple initial administrators.

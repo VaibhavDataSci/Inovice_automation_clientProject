@@ -7,17 +7,30 @@ import {
   Activity,
   Building2,
   Package,
+  LogOut,
+  Users,
+  KeyRound,
+  Shield,
 } from 'lucide-react';
 import UploadZone from './components/UploadZone';
 import InvoiceList from './components/InvoiceList';
 import ReviewWorkspace from './components/ReviewWorkspace';
 import ExportDashboard from './components/ExportDashboard';
 import StoreWorkspace from './components/StoreWorkspace';
-import { Invoice, InvoiceListResponse, HealthStatus } from './types';
+import LoginPage from './components/LoginPage';
+import { ChangePasswordModal, AdminUsersModal } from './components/AccountAndUsersModals';
+import { Invoice, InvoiceListResponse, HealthStatus, AuthUser, AuthSessionResponse } from './types';
+import { apiFetch, setMemoryCsrfToken, setUnauthorizedHandler } from './utils/api';
 
 type ActiveTab = 'products' | 'stores';
 
 export default function App() {
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authChecking, setAuthChecking] = useState<boolean>(true);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const [isChangePasswordOpen, setIsChangePasswordOpen] = useState<boolean>(false);
+  const [isAdminUsersOpen, setIsAdminUsersOpen] = useState<boolean>(false);
+
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [healthLoading, setHealthLoading] = useState<boolean>(true);
   const [healthError, setHealthError] = useState<string | null>(null);
@@ -31,11 +44,47 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('products');
   const [dataVersion, setDataVersion] = useState<number>(0);
 
-  const checkHealth = async () => {
+  // Restore active session on initial page load / refresh
+  useEffect(() => {
+    setUnauthorizedHandler((reason) => {
+      setAuthUser(null);
+      setReviewingInvoice(null);
+      setInvoices([]);
+      setIsAdminUsersOpen(false);
+      setIsChangePasswordOpen(false);
+      setSessionNotice(reason || 'Your session has expired. Please sign in again.');
+    });
+
+    const restoreSession = async () => {
+      setAuthChecking(true);
+      try {
+        const res = await fetch('/api/auth/me', { credentials: 'include' });
+        if (res.ok) {
+          const data: AuthSessionResponse = await res.json();
+          setMemoryCsrfToken(data.csrf_token);
+          setAuthUser(data.user);
+          setSessionNotice(null);
+        } else {
+          setMemoryCsrfToken(null);
+          setAuthUser(null);
+        }
+      } catch {
+        setMemoryCsrfToken(null);
+        setAuthUser(null);
+      } finally {
+        setAuthChecking(false);
+      }
+    };
+
+    restoreSession();
+    return () => setUnauthorizedHandler(null);
+  }, []);
+
+  const checkHealth = useCallback(async () => {
     setHealthLoading(true);
     setHealthError(null);
     try {
-      const res = await fetch('/api/health');
+      const res = await apiFetch('/api/health');
       if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
       const data: HealthStatus = await res.json();
       setHealth(data);
@@ -46,16 +95,17 @@ export default function App() {
     } finally {
       setHealthLoading(false);
     }
-  };
+  }, []);
 
   const fetchInvoices = useCallback(async () => {
+    if (!authUser) return;
     setInvoicesLoading(true);
     try {
       const url =
         selectedStatus && selectedStatus !== 'all'
           ? `/api/invoices?status=${selectedStatus}`
           : '/api/invoices';
-      const res = await fetch(url);
+      const res = await apiFetch(url);
       if (res.ok) {
         const data: InvoiceListResponse = await res.json();
         setInvoices(data.items);
@@ -73,26 +123,72 @@ export default function App() {
     } finally {
       setInvoicesLoading(false);
     }
-  }, [selectedStatus]);
+  }, [selectedStatus, authUser]);
 
   useEffect(() => {
-    checkHealth();
-  }, []);
+    if (authUser) {
+      checkHealth();
+    }
+  }, [authUser, checkHealth]);
 
   useEffect(() => {
-    fetchInvoices();
-  }, [fetchInvoices]);
+    if (authUser) {
+      fetchInvoices();
+    }
+  }, [authUser, fetchInvoices]);
 
   const handleRefreshAll = () => {
     checkHealth();
     fetchInvoices();
   };
 
+  const handleLoginSuccess = (session: AuthSessionResponse) => {
+    setMemoryCsrfToken(session.csrf_token);
+    setAuthUser(session.user);
+    setSessionNotice(null);
+    if (session.user.must_change_password) {
+      setIsChangePasswordOpen(true);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Clear client state regardless
+    }
+    setMemoryCsrfToken(null);
+    setAuthUser(null);
+    setReviewingInvoice(null);
+    setInvoices([]);
+    setIsAdminUsersOpen(false);
+    setIsChangePasswordOpen(false);
+    setSessionNotice(null);
+  };
+
+  if (authChecking) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center font-sans space-y-3">
+        <div className="w-8 h-8 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+        <p className="text-xs font-medium text-slate-500">Verifying session...</p>
+      </div>
+    );
+  }
+
+  if (!authUser) {
+    return (
+      <LoginPage
+        sessionNotice={sessionNotice}
+        onLoginSuccess={handleLoginSuccess}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans">
       {/* Header */}
       <header className="bg-white border-b border-slate-200 px-6 py-4 shadow-sm sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center space-x-3">
             <div className="bg-emerald-600 p-2.5 rounded-xl text-white shadow-sm">
               <FileSpreadsheet className="w-6 h-6" />
@@ -107,7 +203,7 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center space-x-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               onClick={handleRefreshAll}
               disabled={healthLoading || invoicesLoading}
@@ -118,9 +214,50 @@ export default function App() {
               />
               Refresh Data
             </button>
+
             <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
               {healthLoading ? 'Checking...' : health?.status === 'healthy' ? '● System Ready' : '● Offline'}
             </span>
+
+            <div className="h-5 w-px bg-slate-200 mx-0.5 hidden sm:block" />
+
+            <div className="inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-xs text-slate-700 space-x-1.5">
+              {authUser.role === 'ADMIN' && <Shield className="w-3.5 h-3.5 text-indigo-600" />}
+              <span className="font-semibold text-slate-900">{authUser.full_name}</span>
+              <span className="text-[10px] uppercase font-bold px-1.5 py-0.2 rounded bg-white border border-slate-200 text-slate-600">
+                {authUser.role}
+              </span>
+            </div>
+
+            {authUser.role === 'ADMIN' && (
+              <button
+                type="button"
+                onClick={() => setIsAdminUsersOpen(true)}
+                className="inline-flex items-center px-2.5 py-1.5 text-xs font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 transition"
+              >
+                <Users className="w-3.5 h-3.5 mr-1.5" />
+                Users
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setIsChangePasswordOpen(true)}
+              className="inline-flex items-center px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition"
+              title="Change Password"
+            >
+              <KeyRound className="w-3.5 h-3.5 mr-1" />
+              Password
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex items-center px-2.5 py-1.5 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg hover:bg-rose-100 transition"
+            >
+              <LogOut className="w-3.5 h-3.5 mr-1.5" />
+              Logout
+            </button>
           </div>
         </div>
       </header>
@@ -232,6 +369,25 @@ export default function App() {
       <footer className="bg-white border-t border-slate-200 px-6 py-4 text-center text-xs text-slate-400">
         Supplier Invoice to Excel Automation
       </footer>
+
+      <ChangePasswordModal
+        isOpen={isChangePasswordOpen}
+        forceChange={Boolean(authUser.must_change_password)}
+        userEmail={authUser.email}
+        onClose={() => setIsChangePasswordOpen(false)}
+        onPasswordChanged={(updated) => {
+          setAuthUser(updated);
+          setIsChangePasswordOpen(false);
+        }}
+      />
+
+      {authUser.role === 'ADMIN' && (
+        <AdminUsersModal
+          isOpen={isAdminUsersOpen}
+          currentUserId={authUser.id}
+          onClose={() => setIsAdminUsersOpen(false)}
+        />
+      )}
     </div>
   );
 }

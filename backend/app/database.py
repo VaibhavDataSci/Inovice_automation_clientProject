@@ -299,6 +299,36 @@ def backfill_missing_synthetic_mobiles(bind) -> int:
         session.close()
 
 
+def migrate_auth_schema(bind) -> None:
+    """Create or migrate authentication tables and columns idempotently without touching business data."""
+    import backend.app.models.auth  # noqa: F401 - register auth tables on Base.metadata
+
+    Base.metadata.create_all(
+        bind=bind,
+        tables=[
+            Base.metadata.tables["users"],
+            Base.metadata.tables["user_sessions"],
+            Base.metadata.tables["password_reset_tokens"],
+        ],
+    )
+
+    with bind.begin() as connection:
+        inspector = inspect(connection)
+        tables = set(inspector.get_table_names())
+        if "users" in tables:
+            user_cols = {col["name"] for col in inspector.get_columns("users")}
+            alters = [
+                ("must_change_password", "ALTER TABLE users ADD COLUMN must_change_password BOOLEAN NOT NULL DEFAULT 0"),
+                ("failed_login_attempts", "ALTER TABLE users ADD COLUMN failed_login_attempts INTEGER NOT NULL DEFAULT 0"),
+                ("locked_until", "ALTER TABLE users ADD COLUMN locked_until TIMESTAMP"),
+                ("last_login_at", "ALTER TABLE users ADD COLUMN last_login_at TIMESTAMP"),
+                ("password_changed_at", "ALTER TABLE users ADD COLUMN password_changed_at TIMESTAMP"),
+            ]
+            for col_name, ddl in alters:
+                if col_name not in user_cols:
+                    connection.execute(text(ddl))
+
+
 def get_db() -> Generator[Session, None, None]:
     """Dependency that provides an active database session and ensures it closes cleanly."""
     db = SessionLocal()

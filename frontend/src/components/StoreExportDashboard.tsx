@@ -20,6 +20,7 @@ import {
   StoreExportBatchResponse,
   StoreExportGenerateRequest,
 } from '../types';
+import { apiFetch } from '../utils/api';
 
 interface StoreExportDashboardProps {
   dataVersion?: number;
@@ -55,7 +56,7 @@ export default function StoreExportDashboard({
     setPreviewLoading(true);
     setErrorMessage(null);
     try {
-      const res = await fetch('/api/export/stores/preview', {
+      const res = await apiFetch('/api/export/stores/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),
@@ -85,7 +86,7 @@ export default function StoreExportDashboard({
   const fetchHistory = useCallback(async () => {
     setHistoryLoading(true);
     try {
-      const res = await fetch('/api/export/stores/batches');
+      const res = await apiFetch('/api/export/stores/batches');
       if (res.ok) {
         const data = await res.json();
         setHistory(data.batches);
@@ -146,7 +147,7 @@ export default function StoreExportDashboard({
         exported_by: 'Operator',
       };
 
-      const res = await fetch('/api/export/stores/generate', {
+      const res = await apiFetch('/api/export/stores/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

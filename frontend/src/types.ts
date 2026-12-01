@@ -345,4 +345,29 @@ export interface StoreExportHistoryResponse {
   batches: StoreExportBatchResponse[];
 }
 
+export type UserRole = 'ADMIN' | 'CLIENT';
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  full_name: string;
+  role: UserRole;
+  is_active: boolean;
+  must_change_password: boolean;
+  last_login_at?: string | null;
+  created_at: string;
+}
+
+export interface AuthSessionResponse {
+  user: AuthUser;
+  csrf_token: string;
+  expires_at: string;
+}
+
+export interface UserListResponse {
+  total: number;
+  items: AuthUser[];
+}
+
+
 

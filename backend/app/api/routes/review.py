@@ -17,6 +17,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
+from backend.app.api.dependencies.auth import require_authenticated_user
+from backend.app.models.auth import User
 from backend.app.models.invoice import Invoice
 from backend.app.models.product_row import ProductRow
 from backend.app.schemas.product_row import (
@@ -258,6 +260,7 @@ def approve_product_row(
     invoice_id: str,
     row_id: str,
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_authenticated_user),
 ):
     """Mark a product row as approved for export.
 
@@ -293,7 +296,7 @@ def approve_product_row(
 
     row.is_approved = True
     row.approved_at = datetime.now(timezone.utc)
-    row.approved_by = "user"
+    row.approved_by = current_user.email
     row.review_status = "verified"
     row.updated_at = datetime.now(timezone.utc)
 

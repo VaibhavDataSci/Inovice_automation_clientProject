@@ -7,6 +7,7 @@ from sqlalchemy.orm import sessionmaker
 
 from backend.app.database import Base, get_db
 from backend.app.main import app
+from backend.app.services.auth_service import clear_rate_limit_buckets, create_user
 from backend.app.services.storage import LocalStorageService
 import backend.app.services.storage as storage_module
 from backend.app.config import get_settings
@@ -19,6 +20,9 @@ def default_test_settings(monkeypatch):
     monkeypatch.setattr(settings, "synthetic_mobile_start", None)
     monkeypatch.setattr(settings, "synthetic_mobile_end", None)
     monkeypatch.setattr(settings, "synthetic_mobile_prefixes", "1,2,3,4,5")
+    monkeypatch.setattr(settings, "environment", "development")
+    monkeypatch.setattr(settings, "session_cookie_secure", None)
+    clear_rate_limit_buckets()
 
 
 @pytest.fixture(scope="session")
@@ -59,9 +63,7 @@ def test_storage(temp_dir):
     return service
 
 
-@pytest.fixture(scope="function")
-def client(test_db_session, test_storage, monkeypatch):
-    # Override get_db dependency
+def _configure_test_overrides(test_db_session, test_storage, monkeypatch):
     def override_get_db():
         yield test_db_session
 
@@ -88,7 +90,37 @@ def client(test_db_session, test_storage, monkeypatch):
     import backend.app.services.store_excel_exporter as store_exporter_module
     monkeypatch.setattr(store_exporter_module, "get_storage_service", lambda: test_storage)
 
+
+@pytest.fixture(scope="function")
+def unauth_client(test_db_session, test_storage, monkeypatch):
+    """Unauthenticated FastAPI TestClient for testing login, 401 blocks, and public health checks."""
+    _configure_test_overrides(test_db_session, test_storage, monkeypatch)
     with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture(scope="function")
+def client(test_db_session, test_storage, monkeypatch):
+    """Authenticated FastAPI TestClient (signed in as an active CLIENT operator with CSRF header)."""
+    _configure_test_overrides(test_db_session, test_storage, monkeypatch)
+
+    create_user(
+        test_db_session,
+        email="operator@client.local",
+        full_name="Test Operator",
+        password="TestOperatorPassword!1",
+        role="CLIENT",
+    )
+
+    with TestClient(app) as test_client:
+        login_res = test_client.post(
+            "/api/auth/login",
+            json={"email": "operator@client.local", "password": "TestOperatorPassword!1"},
+        )
+        assert login_res.status_code == 200, login_res.text
+        csrf_token = login_res.json()["csrf_token"]
+        test_client.headers["X-CSRF-Token"] = csrf_token
         yield test_client
 
     app.dependency_overrides.clear()

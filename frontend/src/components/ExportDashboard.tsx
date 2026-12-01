@@ -17,6 +17,7 @@ import {
   ExportPreviewResponse,
   ExportBatchResponse,
 } from '../types';
+import { apiFetch } from '../utils/api';
 
 interface ExportDashboardProps {
   invoices: Invoice[];
@@ -49,7 +50,7 @@ export default function ExportDashboard({
   // Load export history
   const fetchHistory = useCallback(async () => {
     try {
-      const res = await fetch('/api/export/batches');
+      const res = await apiFetch('/api/export/batches');
       if (res.ok) {
         const data = await res.json();
         setHistory(data.batches);
@@ -94,7 +95,7 @@ export default function ExportDashboard({
     const fetchPreview = async () => {
       setPreviewLoading(true);
       try {
-        const res = await fetch('/api/export/preview', {
+        const res = await apiFetch('/api/export/preview', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ invoice_ids: Array.from(selectedInvoiceIds) }),
@@ -145,7 +146,7 @@ export default function ExportDashboard({
     setErrorMessage(null);
 
     try {
-      const res = await fetch('/api/export/generate', {
+      const res = await apiFetch('/api/export/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

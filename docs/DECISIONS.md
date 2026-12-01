@@ -303,3 +303,14 @@ Record business/technical decisions with date, rationale, alternatives, and appr
   - Never assume 18% GST when rate is missing; flag uncertain/ambiguous tax evidence (`pricing_confidence = "uncertain"`, `review_status = "needs_review"`) with `purchase_price = None`, `sale_price = None`.
   - Track provenance (`purchase_price_source`, `sale_price_source`: `auto_calculated` vs `manual`) and `pricing_breakdown` (JSON) so manual overrides are never overwritten silently.
 - **Rationale**: Prevents double-taxation on net-inclusive invoices, prevents IEEE-754 floating-point rounding drift, ensures transparent calculation auditability in the review UI, and preserves operator manual overrides across edits and OCR retries.
+
+---
+
+## Decision 14 — HTTP-Only DB-Backed Session Cookies, Double-Submit CSRF & Closed Single-Company RBAC (2026-12-01)
+- **Context**: Preparing the single-company (`1–3` users) application for Docker Compose + Caddy HTTPS production deployment on an Ubuntu VPS without external auth services or storing tokens in `localStorage`.
+- **Decision**:
+  - Hash passwords with **Argon2id** (`argon2-cffi`).
+  - Store persistent sessions in PostgreSQL/SQLite (`user_sessions`) using HMAC-SHA256 hashed opaque tokens (`AUTH_SECRET_KEY`) paired with `HttpOnly`, `SameSite=Lax`, auto-`Secure` (in `ENVIRONMENT=production`) cookies (`invoice_session`).
+  - Enforce double-submit CSRF (`invoice_csrf` cookie + `X-CSRF-Token` header verified against the server session) on all state-changing API requests.
+  - Restrict account creation and deactivation strictly to `ADMIN` via authenticated endpoints, bootstrap the sole first admin via `python -m backend.app.cli.create_admin`, and support out-of-band admin-issued single-use reset tokens without requiring SMTP.
+- **Rationale**: Preserves seamless browser PDF `<iframe src>` preview and `.xlsx` `<a href>` downloads using relative `/api/...` single-origin URLs behind Caddy while preventing XSS token theft, CSRF attacks, brute-force logins, and stale revoked sessions.

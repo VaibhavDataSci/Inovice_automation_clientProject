@@ -426,3 +426,22 @@ def validate_store_record(store: Store) -> Dict[str, Any]:
 - **Concurrency Safety**:
   - Uses `_ALLOCATION_LOCK` (`threading.Lock()`) plus DB primary-key enforcement and nested savepoints (`db.begin_nested()`) to guarantee zero duplicate allocations under concurrent requests.
   - Collision checks scan both `stores.mobile_no` (active & archived) and `synthetic_mobile_allocations.mobile_no` (active & retired).
+
+---
+
+## 18. Client Authentication & Session Security Architecture
+
+- **Database Schema (`backend/app/models/auth.py`, `backend/app/database.py::migrate_auth_schema`)**:
+  - `users`: UUID PK, normalized unique `email`, `full_name`, `role` (`ADMIN | CLIENT`), Argon2id `password_hash`, `is_active`, `must_change_password`, `failed_login_attempts`, `locked_until`, `last_login_at`, `password_changed_at`, timestamps.
+  - `user_sessions`: UUID PK, `user_id` FK (`ON DELETE CASCADE`), HMAC-SHA256 `token_hash` (keyed with `AUTH_SECRET_KEY`), per-session `csrf_token`, `is_revoked`, `expires_at`, `last_seen_at`, `ip_address`, `user_agent`.
+  - `password_reset_tokens`: UUID PK, `user_id` FK (`ON DELETE CASCADE`), HMAC-SHA256 `token_hash`, `created_by_user_id`, `expires_at`, `used_at`.
+- **Cookie & CSRF Transport**:
+  - Login sets HTTP-only `invoice_session` cookie (`SameSite=Lax`, `Secure=True` in production) and JS-readable double-submit `invoice_csrf` cookie.
+  - Zero tokens or passwords stored in `localStorage` or `sessionStorage`.
+  - `backend/app/api/dependencies/auth.py::require_authenticated_session` validates session token hash, revocation state, expiry, user active state, and double-submit `X-CSRF-Token` header on all `POST`, `PUT`, `PATCH`, `DELETE` calls.
+- **Route Protection (`backend/app/main.py`)**:
+  - Public: `GET /`, `GET /api/health`, `POST /api/auth/login`, `POST /api/auth/password-reset/confirm`.
+  - Authenticated (`CLIENT` + `ADMIN`): `invoices`, `review`, `export`, `stores`, `store_export`, `GET /api/auth/me`, `POST /api/auth/logout`, `POST /api/auth/change-password`.
+  - Admin only (`ADMIN`): `GET /api/auth/admin/users`, `POST /api/auth/admin/users`, `POST /api/auth/admin/users/{id}/deactivate|activate|reset-password|reset-token`.
+- **Docker Compose + Caddy Reverse Proxy Compatibility**:
+  - Designed for single-origin deployment (`https://app.example.com/` serving built SPA + `https://app.example.com/api/` reverse-proxied to FastAPI); honors `X-Forwarded-For` / `X-Real-IP` for rate-limiting, enforces `AUTH_SECRET_KEY` (>=32 chars) in production, and uses standard UTC-normalized SQLAlchemy models compatible with PostgreSQL.
