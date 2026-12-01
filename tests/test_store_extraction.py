@@ -27,8 +27,7 @@ from backend.app.services.ocr.store_extractor import (
     BUYER_GSTIN,
     BUYER_PAN,
 )
-
-REFERENCE_PDF = "reference/IMG_20261104_0002_NEW.pdf"
+from tests.synthetic_invoice_fixture import build_synthetic_ten_page_invoice_bytes
 
 
 # ---------------------------------------------------------------------------
@@ -77,11 +76,9 @@ def test_buyer_exclusion_logic():
 
 @pytest.fixture(scope="module")
 def extracted_reference_pages():
-    """Extract store details from all 10 pages of the reference invoice PDF."""
-    if not os.path.exists(REFERENCE_PDF):
-        pytest.skip(f"Reference invoice {REFERENCE_PDF} not found")
-
-    doc = pymupdf.open(REFERENCE_PDF)
+    """Extract store details from all 10 pages of the synthetic multi-supplier invoice PDF."""
+    pdf_bytes = build_synthetic_ten_page_invoice_bytes()
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
     extractor = StoreExtractor()
     pages = []
 
@@ -112,18 +109,18 @@ def test_buyer_never_extracted_as_supplier(extracted_reference_pages):
 
 
 def test_supplier_identification_accuracy(extracted_reference_pages):
-    """Verify correct supplier name across all 10 pages."""
+    """Verify correct supplier name across all 10 synthetic pages."""
     expected_suppliers = {
-        1: "KRISHNA WOODLAM",
-        2: "KRISHNA WOODLAM",
-        3: "KRISHNA ENTERPRISES",
-        4: "SHREE VARI ENTERPRISES",
-        5: "RAJ ENGINEERS & SUPPLIERS",
-        6: "GANESH ENTERPRISES",
-        7: "WOOD INDIA TRADING COMPANY",
-        8: "SHREENATHJI APEX PVT LTD",
-        9: "SHREENATHJI APEX PVT LTD",
-        10: "SHREENATHJI APEX PVT LTD",
+        1: "APEX TIMBER & BOARDS",
+        2: "APEX TIMBER & BOARDS",
+        3: "ZENITH PLY SUPPLIES",
+        4: "NOVA HARDWARE ENTERPRISES",
+        5: "SIGMA GLASS WORKS",
+        6: "ORION ADHESIVES CO",
+        7: "MERIDIAN LAMINATES LTD",
+        8: "SUMMIT FITTINGS PVT LTD",
+        9: "SUMMIT FITTINGS PVT LTD",
+        10: "SUMMIT FITTINGS PVT LTD",
     }
     for page in extracted_reference_pages:
         assert page.full_name == expected_suppliers[page.page_number]
@@ -132,7 +129,7 @@ def test_supplier_identification_accuracy(extracted_reference_pages):
 def test_pan_provenance_tracking(extracted_reference_pages):
     """Page 4 has explicitly printed PAN; other pages have PAN derived from GSTIN."""
     p4 = extracted_reference_pages[3]
-    assert p4.pan_no == "AABFS8390L"
+    assert p4.pan_no == "AADCH3456H"
     assert p4.pan_source == "extracted"
 
     # Pages 1, 2, 3, 5, 6, 7, 8, 9, 10 must be derived_from_gstin
@@ -200,17 +197,17 @@ def test_explicit_country_replaces_default_in_page_deduplication():
 
 
 def test_deduplication_yields_seven_unique_stores(extracted_reference_pages):
-    """Deduplication must consolidate 10 pages into exactly 7 unique stores."""
+    """Deduplication must consolidate 10 synthetic pages into exactly 7 unique stores."""
     unique_stores = StoreDeduplicator.deduplicate(extracted_reference_pages)
     assert len(unique_stores) == 7
 
-    # Multi-page deduplication: Krishna Woodlam (P1, P2) consolidated into 1 store
-    kw_entry = next(u for u in unique_stores if u["store"].full_name == "KRISHNA WOODLAM")
-    assert len(kw_entry["linked_invoices"]) == 1  # Same invoice 002 on P1 & P2
+    # Multi-page deduplication: APEX TIMBER & BOARDS (P1, P2) consolidated into 1 store
+    apex_entry = next(u for u in unique_stores if u["store"].full_name == "APEX TIMBER & BOARDS")
+    assert len(apex_entry["linked_invoices"]) == 1  # Same invoice SYN-001 on P1 & P2
 
-    # Repeat invoice deduplication: Shreenathji Apex (P8, P9, P10) consolidated into 1 store with 3 invoices
-    sna_entry = next(u for u in unique_stores if u["store"].full_name == "SHREENATHJI APEX PVT LTD")
-    linked_inv_nos = [inv["document_no"] for inv in sna_entry["linked_invoices"]]
+    # Repeat invoice deduplication: SUMMIT FITTINGS PVT LTD (P8, P9, P10) consolidated with 3 invoices
+    summit_entry = next(u for u in unique_stores if u["store"].full_name == "SUMMIT FITTINGS PVT LTD")
+    linked_inv_nos = [inv["document_no"] for inv in summit_entry["linked_invoices"]]
     assert len(linked_inv_nos) == 3
-    assert "43/26-27" in linked_inv_nos
-    assert "45/26-27" in linked_inv_nos
+    assert "SUM-43/26-27" in linked_inv_nos
+    assert "SUM-45/26-27" in linked_inv_nos

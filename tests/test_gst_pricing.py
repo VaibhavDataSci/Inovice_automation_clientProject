@@ -27,8 +27,7 @@ from backend.app.services.pricing_service import (
     compute_line_pricing,
     round_currency,
 )
-
-SAMPLE_PDF_PATH = Path("reference/IMG_20261104_0002_NEW.pdf")
+from tests.synthetic_invoice_fixture import build_synthetic_ten_page_invoice_bytes
 
 
 class TestPricingServiceCore:
@@ -408,14 +407,11 @@ class TestAPIOverridePreservationAndExport:
         assert "purchase_price" in blocked
         assert "sale_price" in blocked
 
-    def test_reference_pdf_four_suppliers_api_end_to_end(self, client: TestClient, test_db_session):
-        if not SAMPLE_PDF_PATH.exists():
-            pytest.skip("Reference PDF not found")
-
-        pdf_bytes = SAMPLE_PDF_PATH.read_bytes()
+    def test_synthetic_pdf_four_suppliers_api_end_to_end(self, client: TestClient, test_db_session):
+        pdf_bytes = build_synthetic_ten_page_invoice_bytes()
         up = client.post(
             "/api/invoices/upload",
-            files={"files": ("ref.pdf", pdf_bytes, "application/pdf")},
+            files={"files": ("synthetic_ref.pdf", pdf_bytes, "application/pdf")},
         )
         assert up.status_code == 200
         inv_id = up.json()["items"][0]["invoice"]["id"]
@@ -424,54 +420,51 @@ class TestAPIOverridePreservationAndExport:
         assert ext.status_code == 200
         items = ext.json()["items"]
 
-        # 1. Krishna Woodlam (Page 1) -> ₹413.00 purchase, ₹495.60 sale
-        kw = next(i for i in items if i["page_number"] == 1)
-        assert kw["purchase_price"] == 413.00
-        assert kw["sale_price"] == 495.60
-        assert kw["gst_rate"] == 18.0
-        assert kw["gst_included_in_amount"] is False
+        # 1. APEX TIMBER & BOARDS (Page 1) -> ₹413.00 purchase, ₹495.60 sale (taxable excl GST)
+        p1 = next(i for i in items if i["page_number"] == 1)
+        assert p1["purchase_price"] == 413.00
+        assert p1["sale_price"] == 495.60
+        assert p1["gst_rate"] == 18.0
+        assert p1["gst_included_in_amount"] is False
 
-        # 2. Krishna Enterprises (Page 3) -> 7 items independent 18% GST
-        ke_items = [i for i in items if i["page_number"] == 3]
-        assert len(ke_items) == 7
-        assert [i["purchase_price"] for i in ke_items] == [28.32, 28.32, 44.84, 112.10, 129.80, 94.40, 129.80]
-        assert [i["sale_price"] for i in ke_items] == [33.98, 33.98, 53.81, 134.52, 155.76, 113.28, 155.76]
+        # 2. ZENITH PLY SUPPLIES (Page 3) -> 3 items independent 18% GST
+        p3_items = [i for i in items if i["page_number"] == 3]
+        assert len(p3_items) == 3
+        assert [i["purchase_price"] for i in p3_items] == [118.00, 177.00, 590.00]
+        assert [i["sale_price"] for i in p3_items] == [141.60, 212.40, 708.00]
 
-        # 3. Shree Vari Enterprises (Page 4) -> Net Amt incl. GST / Qty, no double tax
-        sv_items = [i for i in items if i["page_number"] == 4]
-        assert len(sv_items) == 6
-        assert all(i["tax_treatment"] == "net_incl_gst" and i["gst_included_in_amount"] is True for i in sv_items)
-        assert [i["purchase_price"] for i in sv_items] == [479.44, 4476.42, 247.24, 927.66, 1130.16, 2155.07]
-        assert [i["sale_price"] for i in sv_items] == [575.33, 5371.70, 296.69, 1113.19, 1356.19, 2586.08]
+        # 3. NOVA HARDWARE ENTERPRISES (Page 4) -> Net Amt incl. GST / Qty, no double tax
+        p4_items = [i for i in items if i["page_number"] == 4]
+        assert len(p4_items) == 2
+        assert all(i["tax_treatment"] == "net_incl_gst" and i["gst_included_in_amount"] is True for i in p4_items)
+        assert [i["purchase_price"] for i in p4_items] == [479.44, 236.00]
+        assert [i["sale_price"] for i in p4_items] == [575.33, 283.20]
 
-        # 4. Shreenathji Apex (Page 9) -> 5% GST, NOT 18%
-        sa_p9 = [i for i in items if i["page_number"] == 9]
-        assert len(sa_p9) == 10
-        assert all(i["gst_rate"] == 5.0 for i in sa_p9)
-        assert sa_p9[0]["purchase_price"] == 1157.63
-        assert sa_p9[0]["sale_price"] == 1389.16
+        # 4. SUMMIT FITTINGS PVT LTD (Page 9) -> 5% GST, NOT 18%
+        p9_items = [i for i in items if i["page_number"] == 9]
+        assert len(p9_items) == 1
+        assert p9_items[0]["gst_rate"] == 5.0
+        assert p9_items[0]["purchase_price"] == 1157.63
+        assert p9_items[0]["sale_price"] == 1389.16
 
         # 5. Manual price override survives OCR re-extraction retry
         client.patch(
-            f"/api/invoices/{inv_id}/products/{kw['id']}",
+            f"/api/invoices/{inv_id}/products/{p1['id']}",
             json={"sale_price": 510.00},
         )
         ext2 = client.post(f"/api/invoices/{inv_id}/extract")
         assert ext2.status_code == 200
-        kw_retry = next(i for i in ext2.json()["items"] if i["page_number"] == 1)
-        assert kw_retry["sale_price"] == 510.00
-        assert kw_retry["sale_price_source"] == "manual"
+        p1_retry = next(i for i in ext2.json()["items"] if i["page_number"] == 1)
+        assert p1_retry["sale_price"] == 510.00
+        assert p1_retry["sale_price_source"] == "manual"
 
-    def test_reference_pdf_all_59_rows_auto_populated_and_brand_group_only_export(
+    def test_synthetic_pdf_all_rows_auto_populated_and_brand_group_only_export(
         self, client: TestClient, test_db_session
     ):
-        """All 59 rows auto-populate Purchase Price & +20% Sale Price; Brand+Group only needed for approval & export."""
-        if not SAMPLE_PDF_PATH.exists():
-            pytest.skip("Reference PDF not found")
-
+        """All extracted synthetic rows auto-populate Purchase Price & +20% Sale Price; Brand+Group only needed for export."""
         up = client.post(
             "/api/invoices/upload",
-            files={"files": ("ref59.pdf", SAMPLE_PDF_PATH.read_bytes(), "application/pdf")},
+            files={"files": ("synthetic_13.pdf", build_synthetic_ten_page_invoice_bytes(), "application/pdf")},
         )
         assert up.status_code == 200
         inv_id = up.json()["items"][0]["invoice"]["id"]
@@ -479,7 +472,7 @@ class TestAPIOverridePreservationAndExport:
         ext = client.post(f"/api/invoices/{inv_id}/extract")
         assert ext.status_code == 200
         items = ext.json()["items"]
-        assert len(items) == 59
+        assert len(items) == 13
 
         # Every single extracted product line must have GST-inclusive purchase_price and +20% sale_price
         for item in items:
@@ -488,14 +481,14 @@ class TestAPIOverridePreservationAndExport:
             assert item["pricing_confidence"] == "confident", f"Row {item['line_number']} uncertain"
             assert item["sale_price"] == calculate_sale_price(item["purchase_price"])
 
-        # Krishna Woodlam Product 2 of 59 (Page 2): (3150 * 1.18) / 9 = 413.00 -> Sale = 495.60
-        kw_p2 = next(i for i in items if i["page_number"] == 2)
-        assert kw_p2["purchase_price"] == 413.00
-        assert kw_p2["sale_price"] == 495.60
+        # Page 2 row: (3150 * 1.18) / 9 = 413.00 -> Sale = 495.60
+        p2_row = next(i for i in items if i["page_number"] == 2)
+        assert p2_row["purchase_price"] == 413.00
+        assert p2_row["sale_price"] == 495.60
 
         # Operator ONLY enters Brand and Group — NO manual price entry required
         r_patch = client.patch(
-            f"/api/invoices/{inv_id}/products/{kw_p2['id']}",
+            f"/api/invoices/{inv_id}/products/{p2_row['id']}",
             json={"brand": "Greenlam", "group_name": "Laminates"},
         )
         assert r_patch.status_code == 200
@@ -505,7 +498,7 @@ class TestAPIOverridePreservationAndExport:
         assert patched["purchase_price_source"] == "auto_calculated"
         assert patched["sale_price_source"] == "auto_calculated"
 
-        r_app = client.post(f"/api/invoices/{inv_id}/products/{kw_p2['id']}/approve")
+        r_app = client.post(f"/api/invoices/{inv_id}/products/{p2_row['id']}/approve")
         assert r_app.status_code == 200
 
         r_exp = client.post("/api/export/generate", json={"invoice_ids": [inv_id]})

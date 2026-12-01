@@ -1,4 +1,4 @@
-# Python
+# Python & Virtual Environments
 .venv/
 venv/
 ENV/
@@ -10,25 +10,61 @@ __pycache__/
 .coverage
 htmlcov/
 
-# Environment and secrets
+# Environment & Secrets (preserve approved placeholder templates only)
 .env
+.env.*
 .env.local
-.env.*.local
+.env.development
+.env.test
+.env.production
+!.env.example
+!**/.env.example
+
 *.pem
 *.key
+*.p12
+*.pfx
+*.crt
+id_rsa*
+id_ed25519*
+secrets/
+credentials/
+*credentials*.json
+*service-account*.json
+*service_account*.json
 
-# Application runtime data & storage
+# Databases, Backups & Local Runtime Data
 data/
+backups/
 *.db
 *.sqlite
 *.sqlite3
+*.dump
+*.sql
+*.bak
+*.tar.gz
 
-# Node / Frontend
+# Uploaded Invoices, Generated Exports & Temporary OCR / Log Files
+reference/IMG_20261104_0002_NEW.pdf
+*.pdf
+*.xlsx
+!reference/Product_Master_Data.xlsx
+!reference/cust.xlsx
+*.png
+*.jpg
+*.jpeg
+*.tiff
+logs/
+*.log
+*.tmp
+
+# Node / Frontend & Build Artifacts
 frontend/node_modules/
 frontend/dist/
 frontend/.vite/
 node_modules/
 dist/
+*.tsbuildinfo
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -39,4 +75,3 @@ yarn-error.log*
 .vscode/
 *.swp
 *.swo
-

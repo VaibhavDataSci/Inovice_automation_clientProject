@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from backend.app.models.invoice import Invoice
 from backend.app.config import get_settings
+from tests.synthetic_invoice_fixture import build_synthetic_ten_page_invoice_bytes
 
 
 def create_minimal_pdf_bytes(title: str = "Test Invoice") -> bytes:
@@ -63,12 +64,10 @@ def test_multiple_pdf_batch_upload(client):
     assert list_data["total"] == 2
 
 
-def test_multipage_real_sample_upload(client):
-    sample_pdf_path = Path("reference/IMG_20261104_0002_NEW.pdf")
-    assert sample_pdf_path.is_file(), "Reference PDF must exist"
-    real_pdf_bytes = sample_pdf_path.read_bytes()
+def test_multipage_sample_upload(client):
+    synthetic_pdf_bytes = build_synthetic_ten_page_invoice_bytes()
 
-    files = [("files", ("Real_Sample_10_Pages.pdf", io.BytesIO(real_pdf_bytes), "application/pdf"))]
+    files = [("files", ("Synthetic_Sample_10_Pages.pdf", io.BytesIO(synthetic_pdf_bytes), "application/pdf"))]
     response = client.post("/api/invoices/upload", files=files)
     assert response.status_code == 200
     data = response.json()
@@ -76,7 +75,7 @@ def test_multipage_real_sample_upload(client):
 
     item = data["items"][0]
     assert item["invoice"]["page_count"] == 10
-    assert item["invoice"]["file_size_bytes"] == len(real_pdf_bytes)
+    assert item["invoice"]["file_size_bytes"] == len(synthetic_pdf_bytes)
 
 
 def test_duplicate_pdf_detection_and_skip(client):

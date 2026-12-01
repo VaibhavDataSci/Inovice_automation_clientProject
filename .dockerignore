@@ -33,6 +33,16 @@ docker-compose.yml
 !.env.example
 *.pem
 *.key
+*.p12
+*.pfx
+*.crt
+secrets/
+credentials/
+*credentials*.json
+*service-account*.json
+*service_account*.json
+logs/
+*.log
 
 # Local application runtime data, databases, uploads, exports, backups & sample PDFs
 data/

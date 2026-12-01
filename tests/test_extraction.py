@@ -15,9 +15,7 @@ from backend.app.services.ocr import (
 from backend.app.services.pricing_service import calculate_sale_price, compute_line_pricing, round_currency
 from backend.app.models.invoice import Invoice
 from backend.app.models.product_row import ProductRow
-
-
-SAMPLE_PDF_PATH = Path("reference/IMG_20261104_0002_NEW.pdf")
+from tests.synthetic_invoice_fixture import build_synthetic_ten_page_invoice_bytes
 
 
 def test_tesseract_provider_initialization():
@@ -184,16 +182,13 @@ def test_parser_multi_supplier_coverage():
 
 
 def test_extract_invoice_api_idempotency_and_integrity(client: TestClient, test_db_session):
-    """Test full API extraction workflow, idempotency, and strict rule enforcement."""
-    if not SAMPLE_PDF_PATH.exists():
-        pytest.skip("Reference PDF not found")
+    """Test full API extraction workflow, idempotency, and strict rule enforcement using synthetic 10-page PDF."""
+    pdf_bytes = build_synthetic_ten_page_invoice_bytes()
 
-    pdf_bytes = SAMPLE_PDF_PATH.read_bytes()
-
-    # 1. Upload sample invoice
+    # 1. Upload synthetic multi-page invoice
     upload_res = client.post(
         "/api/invoices/upload",
-        files={"files": ("reference_invoice.pdf", pdf_bytes, "application/pdf")},
+        files={"files": ("synthetic_10page_invoice.pdf", pdf_bytes, "application/pdf")},
     )
     assert upload_res.status_code == 200
     batch = upload_res.json()
@@ -207,10 +202,9 @@ def test_extract_invoice_api_idempotency_and_integrity(client: TestClient, test_
 
     assert summary["invoice_id"] == inv_id
     assert summary["status"] == "extracted"
-    assert summary["supplier_name"] is not None
-    assert summary["supplier_gstin"] is not None
-    assert summary["total_items_extracted"] == 59
-    assert len(summary["items"]) == 59
+    assert summary["supplier_gstin"] == "33ABCDE1234F1Z5"
+    assert summary["total_items_extracted"] == 13
+    assert len(summary["items"]) == 13
     expected_rates_by_page = {
         **{page: 18.0 for page in range(1, 9)},
         9: 5.0,
@@ -222,7 +216,7 @@ def test_extract_invoice_api_idempotency_and_integrity(client: TestClient, test_
     rows_res = client.get(f"/api/invoices/{inv_id}/products")
     assert rows_res.status_code == 200
     products_data = rows_res.json()
-    assert products_data["total"] == 59
+    assert products_data["total"] == 13
     assert {item["gst_rate"] for item in products_data["items"] if item["page_number"] == 9} == {5.0}
     assert {
         item["gst_rate"] for item in products_data["items"] if item["page_number"] != 9
@@ -263,13 +257,13 @@ def test_extract_invoice_api_idempotency_and_integrity(client: TestClient, test_
             assert product["sale_price"] == pricing.sale_price
 
     # 4. Verify Idempotency: Trigger extraction a second time
-    # Should purge previous rows and re-extract exactly 59 rows (zero duplicates)
+    # Should purge previous rows and re-extract exactly 13 rows (zero duplicates)
     extract_res_2 = client.post(f"/api/invoices/{inv_id}/extract")
     assert extract_res_2.status_code == 200
 
     rows_res_2 = client.get(f"/api/invoices/{inv_id}/products")
     assert rows_res_2.status_code == 200
-    assert rows_res_2.json()["total"] == 59, "Idempotent extraction must not create duplicate product rows"
+    assert rows_res_2.json()["total"] == 13, "Idempotent extraction must not create duplicate product rows"
     retried_corrected = next(
         item for item in rows_res_2.json()["items"]
         if item["page_number"] == 1 and item["line_number"] == 1

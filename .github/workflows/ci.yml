@@ -215,7 +215,7 @@ jobs:
               p for p in tracked
               if p == ".env"
               or (p.startswith(".env.") and p != ".env.example")
-              or p.endswith((".db", ".sqlite", ".sqlite3", ".pem", ".key"))
+              or p.endswith((".db", ".sqlite", ".sqlite3", ".pem", ".key", ".pdf"))
               or (p.startswith("data/") and not p.endswith(".gitkeep"))
           ]
           if forbidden_paths:
