@@ -4,7 +4,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from backend.app.config import get_settings
 from backend.app.database import get_db
-from backend.app.services.storage import get_storage_service, LocalStorageService
+from backend.app.services.storage import get_storage_service
 from backend.app.schemas.health import HealthResponse, StorageHealthInfo
 
 router = APIRouter(tags=["Health"])
@@ -19,15 +19,16 @@ def check_health(db: Session = Depends(get_db)):
     try:
         db.execute(text("SELECT 1"))
     except Exception as e:
-        db_status = f"error: {str(e)}"
+        db_status = f"error: {type(e).__name__}"
 
-    # 2. Check Storage Subsystem
-    storage_service = get_storage_service()
+    # 2. Check Storage Subsystem (without leaking credentials or internal paths)
     storage_initialized = False
-    storage_path = ""
-    if isinstance(storage_service, LocalStorageService):
-        storage_path = str(storage_service.base_dir)
-        storage_initialized = storage_service.base_dir.exists() and (storage_service.base_dir / "pdfs").exists()
+    storage_location = None
+    try:
+        storage_service = get_storage_service()
+        storage_initialized, storage_location = storage_service.check_health()
+    except Exception:
+        storage_initialized = False
 
     overall_status = "healthy" if db_status == "connected" and storage_initialized else "degraded"
 
@@ -37,7 +38,7 @@ def check_health(db: Session = Depends(get_db)):
         storage=StorageHealthInfo(
             backend=settings.storage_backend,
             initialized=storage_initialized,
-            base_dir=storage_path,
+            base_dir=storage_location,
         ),
         version=settings.app_version,
     )

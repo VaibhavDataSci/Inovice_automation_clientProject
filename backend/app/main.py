@@ -1,14 +1,16 @@
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend.app.config import get_settings
+from backend.app.config import get_settings, validate_production_config
 from backend.app.database import (
     engine,
     Base,
+    IS_SQLITE,
     migrate_store_country_defaults,
     migrate_product_pricing_columns,
     cleanup_store_invoice_links,
@@ -36,47 +38,88 @@ logger = logging.getLogger("invoice_automation")
 async def lifespan(app: FastAPI):
     """Lifespan context manager that handles startup initialization and shutdown tasks."""
     settings = get_settings()
+    log_level = getattr(logging, (settings.log_level or "INFO").upper(), logging.INFO)
+    logging.getLogger().setLevel(log_level)
+
     logger.info("Starting up %s (v%s) in %s mode...", settings.app_name, settings.app_version, settings.environment)
 
+    # Enforce strict production guardrails (PostgreSQL required, R2 required, strong auth secret, explicit CORS)
+    validate_production_config(settings)
     validate_startup_auth_config(settings)
 
-    # 1. Initialize database tables
-    logger.info("Initializing database schema via SQLAlchemy...")
-    Base.metadata.create_all(bind=engine)
+    # 1. Initialize database tables (SQLite auto-creates; PostgreSQL schema is managed via Alembic)
+    if IS_SQLITE:
+        logger.info("Initializing SQLite database schema via SQLAlchemy...")
+        Base.metadata.create_all(bind=engine)
+    else:
+        logger.info("PostgreSQL detected; skipping auto create_all (schema managed via Alembic).")
     migrate_store_country_defaults(engine)
     migrate_product_pricing_columns(engine)
     cleanup_store_invoice_links(engine)
     backfill_missing_synthetic_mobiles(engine)
     migrate_auth_schema(engine)
 
-    # 2. Ensure durable storage directories exist
+    # 2. Ensure storage backend initializes cleanly (validates R2 settings without leaking credentials)
     logger.info("Initializing persistent storage service (%s)...", settings.storage_backend)
     storage = get_storage_service()
     if hasattr(storage, "_ensure_dirs"):
         storage._ensure_dirs()
 
     logger.info("Startup complete. System ready.")
-    yield
-    logger.info("Shutting down %s...", settings.app_name)
+    try:
+        yield
+    finally:
+        logger.info("Shutting down %s; disposing database pool...", settings.app_name)
+        engine.dispose()
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    docs_enabled = settings.api_docs_enabled
 
     app = FastAPI(
         title=settings.app_name,
         version=settings.app_version,
         description="Backend API for Supplier Tax Invoice to 29-Column Excel Automation",
+        docs_url="/docs" if docs_enabled else None,
+        redoc_url="/redoc" if docs_enabled else None,
+        openapi_url="/openapi.json" if docs_enabled else None,
         lifespan=lifespan,
     )
 
-    # Configure CORS
+    @app.middleware("http")
+    async def security_headers_middleware(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        if settings.is_production:
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        if request.url.path.startswith("/api/auth"):
+            response.headers.setdefault("Cache-Control", "no-store")
+        return response
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception):
+        logger.error(
+            "Unhandled error processing %s %s: %s",
+            request.method,
+            request.url.path,
+            type(exc).__name__,
+        )
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"detail": "Internal server error."},
+        )
+
+    # Configure CORS with explicit methods and headers
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.cors_origins,
+        allow_origins=settings.effective_cors_origins,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "X-CSRF-Token", "Accept", "Origin"],
     )
 
     # Public routes (health + authentication endpoints)
@@ -93,13 +136,15 @@ def create_app() -> FastAPI:
 
     @app.get("/", tags=["Root"])
     def root():
-        return {
+        payload = {
             "name": settings.app_name,
             "version": settings.app_version,
             "environment": settings.environment,
-            "docs": "/docs",
             "health": "/api/health",
         }
+        if docs_enabled:
+            payload["docs"] = "/docs"
+        return payload
 
     # Mount frontend static distribution if built
     dist_dir = Path("frontend/dist")

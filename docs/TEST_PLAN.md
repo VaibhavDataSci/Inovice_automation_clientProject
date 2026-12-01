@@ -190,3 +190,39 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
 - Admin user creation, deactivation (immediate session revocation + login rejection), self-deactivation guard, password change, and single-use password reset token confirmation + reuse rejection.
 - One-time initial admin CLI bootstrap (`backend.app.cli.create_admin`) preventing creation of multiple initial administrators.
 - Idempotent `migrate_auth_schema` verifying existing business data remains intact.
+
+
+---
+
+## PostgreSQL & Alembic Migration Test Coverage (`tests/test_postgresql_alembic.py`)
+- Render URL normalization (`postgres://`, `postgresql://` → `postgresql+psycopg://`, SQLite preserved).
+- Alembic `upgrade head` → `downgrade base` → `upgrade head` + idempotent startup helpers on SQLite (`render_as_batch=True`) and live PostgreSQL 18.
+- Full relational integrity on PostgreSQL: `users`, `user_sessions`, `invoices`, `product_rows` (JSON + cascade delete), `stores`, `store_invoice_links` (`uq_store_invoice_link`, primary reassignment, archival on last invoice deletion), `synthetic_mobile_allocations` (allocation, retirement, permanent non-reuse), and `export_batches` / `store_export_batches` / `store_export_items`.
+- Transactional SQLite-to-PostgreSQL migration dry-run & execution integrity verification (`scripts/migrate_sqlite_to_postgres.py`) on disposable databases.
+- End-to-end FastAPI HTTP endpoints (`login`, `GET /api/invoices`, `GET /api/stores`, `PATCH`, `approve`, `export`, `DELETE`) running against PostgreSQL.
+
+
+---
+
+## Docker Containerization Verification (Phase 2)
+- Built `backend/Dockerfile` with `.dockerignore` (`933.72 kB` context) verified clean of `.env`, `data/`, `.git/`, `reference/*.pdf`, `.venv/`, `frontend/`, and running as non-root `appuser` (`uid=10001`).
+- Verified `tesseract 5.5.0` (`eng`/`osd` tessdata) and `TesseractOCRProvider` PDF OCR execution inside the running Linux container.
+- Verified Render dynamic `PORT=10000` binding (`127.0.0.1:8010->10000/tcp`), container `HEALTHCHECK=healthy`, `GET /api/health`, and `HTTP 401` on unauthenticated `/api/invoices`.
+- Verified `alembic upgrade head`, `alembic current` (`0001 (head)`), `alembic check` (`No new upgrade operations detected`), and all 5 live PostgreSQL tests against the Docker Compose `postgres:16-alpine` service.
+
+
+---
+
+## Cloudflare R2 File Storage Verification (Phase 3 — `tests/test_r2_storage.py`)
+- **Storage Factory & Config**: Verifies `STORAGE_BACKEND=local` defaults to `LocalStorageService`, `STORAGE_BACKEND=r2` builds `S3StorageService` with auto-derived `https://<account>.r2.cloudflarestorage.com`, and missing `R2_*` credentials raise `StorageConfigurationError` safely without leaking secret keys.
+- **CRUD, Streaming & Key Validation**: Verifies `put_object`, `get_object`, chunked `open_stream`, `head_object`, `delete_object`, `head_bucket` healthchecks, filename sanitization, path traversal blocking, and `StorageOperationError` wrapping of S3 `ClientError`/`BotoCoreError`.
+- **End-to-End FastAPI R2 Workflow**: Verifies login/CSRF, invoice upload (`invoices/{id}/...`), PDF streaming (`GET /api/invoices/{id}/file`), OCR retry (`POST /api/invoices/{id}/extract`), 29-column product export (`exports/products/{batch_id}.xlsx`), 18-column store export (`exports/stores/{batch_id}.xlsx`), unauthenticated 401 enforcement, invoice deletion cleanup preserving exports, missing-object 404 handling, and orphan R2 object cleanup when `db.commit()` fails.
+- **PostgreSQL 16 + R2 & Docker Parity**: Verified **14 passed, 0 failed** across `tests/test_postgresql_alembic.py` + `tests/test_r2_storage.py` against live Compose `postgres:16-alpine`, Docker image `boto3==1.44.17` runtime checks, and **295 passed, 4 skipped (live-Postgres env-gated), 0 failed** on the full SQLite regression suite.
+
+
+---
+
+## Production Deployment & CI/CD Verification (Phase 4 — `tests/test_production_readiness.py`)
+- **Production Config & SQLite Refusal**: Verifies `APP_ENV=production` rejects missing/default `DATABASE_URL` fallback, rejects explicit `sqlite:///...` URLs on subprocess import without creating `.db` files, rejects `STORAGE_BACKEND=local`, rejects short `AUTH_SECRET_KEY`, rejects wildcard/missing `CORS_ALLOWED_ORIGINS`, and accepts complete valid production configuration.
+- **Security & Reliability Controls**: Verifies HTTP security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy`, `Permissions-Policy`, `Cache-Control: no-store` on `/api/auth/*`), automatic disabling of `/docs`, `/redoc`, and `/openapi.json` in production, early-abort bounded upload chunking (`_read_upload_bounded`), and Tesseract per-page timeout + concurrency semaphore enforcement.
+- **CI/Render Configs & Complete Post-Edit Suite**: Validated `render.yaml` and `.github/workflows/ci.yml` YAML/job schemas; verified Docker container non-root `appuser`, Tesseract 5.5.0 (`eng`), excluded files, `/api/health`, live PostgreSQL 16 Alembic upgrade/downgrade/upgrade/check (`0001`), **309 passed, 0 failed, 0 skipped** across the full pytest suite (SQLite + PostgreSQL 16 combined), frontend `typecheck` / `lint` / `build` / `npm audit` (0 high vulnerabilities), and `data/app.db` untouched.

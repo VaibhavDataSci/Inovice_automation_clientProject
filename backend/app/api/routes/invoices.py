@@ -3,14 +3,16 @@ import logging
 from typing import List, Optional
 from pathlib import Path
 from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException, status, Query, Response
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
+from backend.app.config import get_settings
 from backend.app.database import get_db
 from backend.app.models.invoice import Invoice
 from backend.app.models.product_row import ProductRow
 from backend.app.models.store import StoreInvoiceLink
-from backend.app.services.storage import get_storage_service
+from backend.app.services.storage import StorageOperationError, get_storage_service
 from backend.app.services.pdf_validator import validate_pdf_content, PDFValidationError
 from backend.app.services.extraction_service import ExtractionService
 from backend.app.schemas.invoice import (
@@ -30,6 +32,26 @@ logger = logging.getLogger("invoice_automation.invoices")
 router = APIRouter(prefix="/invoices", tags=["Invoices"])
 
 
+async def _read_upload_bounded(upload_file: UploadFile, max_bytes: int) -> bytes:
+    """Read an uploaded file in 1 MB chunks, aborting early if max_bytes is exceeded."""
+    chunks: List[bytes] = []
+    total = 0
+    chunk_size = 1024 * 1024
+    while True:
+        chunk = await upload_file.read(chunk_size)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            max_mb = max_bytes / (1024 * 1024)
+            raise PDFValidationError(
+                f"File size exceeds maximum allowed limit of {max_mb:.0f} MB.",
+                code="FILE_TOO_LARGE",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 @router.post("/upload", response_model=UploadBatchResponse, summary="Upload one or multiple supplier PDF invoices")
 async def upload_invoices(
     files: List[UploadFile] = File(...),
@@ -45,6 +67,7 @@ async def upload_invoices(
     - Stores original PDF in persistent storage.
     - Creates database records with lifecycle status ('uploaded', 'queued', 'ready_for_ocr').
     """
+    settings = get_settings()
     storage = get_storage_service()
     current_batch_id = batch_id or uuid.uuid4().hex
     results: List[UploadItemResult] = []
@@ -55,8 +78,9 @@ async def upload_invoices(
 
     for upload_file in files:
         filename = upload_file.filename or "unknown.pdf"
+        rel_storage_path: Optional[str] = None
         try:
-            content = await upload_file.read()
+            content = await _read_upload_bounded(upload_file, settings.max_upload_size_bytes)
 
             # 1. Validate PDF format, integrity, page count, and size
             val_result = validate_pdf_content(content, filename)
@@ -80,22 +104,20 @@ async def upload_invoices(
                 )
                 continue
 
-            # 3. Generate safe unique filename for storage
-            safe_name = Path(filename).stem
-            # Clean safe_name to alphanumeric, dash, underscore
-            clean_stem = "".join([c if c.isalnum() or c in ("-", "_") else "_" for c in safe_name])
-            unique_storage_filename = f"{uuid.uuid4().hex[:12]}_{clean_stem}.pdf"
+            # 3. Assign invoice ID upfront so storage keys align cleanly with invoice identity
+            invoice_id = uuid.uuid4().hex
 
-            # 4. Save to persistent storage abstraction
-            rel_storage_path = storage.save_file(
+            # 4. Save to persistent private storage abstraction (Local or R2)
+            rel_storage_path = storage.save_invoice_pdf(
+                invoice_id=invoice_id,
                 content=content,
-                filename=unique_storage_filename,
-                subfolder="pdfs",
+                original_filename=filename,
             )
 
             # 5. Persist record in database
             status_to_assign = target_status if target_status in ("uploaded", "queued", "ready_for_ocr") else "ready_for_ocr"
             new_invoice = Invoice(
+                id=invoice_id,
                 filename=filename,
                 file_path=rel_storage_path,
                 file_hash=sha256_hash,
@@ -130,13 +152,21 @@ async def upload_invoices(
             )
         except Exception as e:
             db.rollback()
+            if rel_storage_path:
+                try:
+                    storage.delete_file(rel_storage_path)
+                except Exception:
+                    logger.warning(
+                        "Could not clean up orphan uploaded object '%s' after database rollback.",
+                        rel_storage_path,
+                    )
             failed_count += 1
-            logger.error("Unexpected error saving '%s': %s", filename, str(e), exc_info=True)
+            logger.error("Unexpected error saving '%s': %s", filename, type(e).__name__, exc_info=True)
             results.append(
                 UploadItemResult(
                     filename=filename,
                     status="failed",
-                    error=f"Internal server error: {str(e)}",
+                    error="Internal server error while saving uploaded invoice.",
                 )
             )
 
@@ -203,20 +233,22 @@ def get_invoice_file(
 
     storage = get_storage_service()
     try:
-        content = storage.get_file(invoice.file_path)
+        stream_iter, content_length = storage.open_stream(invoice.file_path)
     except FileNotFoundError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice PDF file missing from storage")
+    except StorageOperationError:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Unable to retrieve invoice PDF from storage")
 
     disposition = "attachment" if download else "inline"
     safe_download_name = invoice.filename.replace('"', '\\"')
+    headers = {"Content-Disposition": f'{disposition}; filename="{safe_download_name}"'}
+    if content_length is not None:
+        headers["Content-Length"] = str(content_length)
 
-    return Response(
-        content=content,
+    return StreamingResponse(
+        content=stream_iter,
         media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'{disposition}; filename="{safe_download_name}"',
-            "Content-Length": str(len(content)),
-        },
+        headers=headers,
     )
 
 
@@ -264,9 +296,12 @@ def delete_invoice(invoice_id: str, db: Session = Depends(get_db)):
         db.rollback()
         raise
 
-    # Purge physical file only after DB transaction commits cleanly
+    # Purge physical file / R2 object only after DB transaction commits cleanly
     storage = get_storage_service()
-    storage.delete_file(file_path)
+    try:
+        storage.delete_file(file_path)
+    except Exception:
+        logger.warning("Deleted invoice '%s' in DB, but storage cleanup failed for '%s'", invoice_id, file_path)
 
     logger.info("Deleted invoice '%s' and purged file '%s'", invoice_id, file_path)
     return {"deleted": True, "id": invoice_id}

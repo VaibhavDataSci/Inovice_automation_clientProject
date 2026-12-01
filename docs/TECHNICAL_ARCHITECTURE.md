@@ -445,3 +445,97 @@ def validate_store_record(store: Store) -> Dict[str, Any]:
   - Admin only (`ADMIN`): `GET /api/auth/admin/users`, `POST /api/auth/admin/users`, `POST /api/auth/admin/users/{id}/deactivate|activate|reset-password|reset-token`.
 - **Docker Compose + Caddy Reverse Proxy Compatibility**:
   - Designed for single-origin deployment (`https://app.example.com/` serving built SPA + `https://app.example.com/api/` reverse-proxied to FastAPI); honors `X-Forwarded-For` / `X-Real-IP` for rate-limiting, enforces `AUTH_SECRET_KEY` (>=32 chars) in production, and uses standard UTC-normalized SQLAlchemy models compatible with PostgreSQL.
+
+---
+
+## 19. PostgreSQL Migration Readiness & Alembic Architecture (Phase 1)
+
+- **Driver & URL Normalization (`backend/app/database.py`, `backend/requirements.txt`)**:
+  - Uses `psycopg[binary]>=3.2.0` and `alembic>=1.14.0`.
+  - `normalize_database_url()` converts `postgres://` and `postgresql://` connection strings cleanly to `postgresql+psycopg://` while retaining `sqlite:///...` for local dev and tests.
+  - Non-SQLite engines configure `pool_pre_ping=True`, `pool_size=5`, `max_overflow=10`, and `pool_recycle=1800`.
+- **PostgreSQL Schema & SQL Compatibility**:
+  - All ORM timestamp columns across `invoices`, `product_rows`, `export_batches`, `stores`, `store_invoice_links`, `synthetic_mobile_allocations`, `store_export_batches`, `store_export_items`, `users`, `user_sessions`, and `password_reset_tokens` use `DateTime(timezone=True)`.
+  - `Store.is_active` uses dialect-safe `server_default=true()`.
+  - Startup helpers (`cleanup_store_invoice_links`, `migrate_*`) use standard SQL `TRUE` / `FALSE` literals instead of SQLite-only integer-boolean `= 1` / `DEFAULT 0` syntax.
+- **Alembic Version Control (`alembic.ini`, `alembic/env.py`, `alembic/versions/0001_initial_schema.py`)**:
+  - Dynamically resolves `DATABASE_URL` via `normalize_database_url()`, registers all 11 tables on `Base.metadata`, and enables `render_as_batch=True` when running against SQLite.
+- **Safe SQLite-to-PostgreSQL Data Migration (`scripts/migrate_sqlite_to_postgres.py`)**:
+  1. Initialize target PostgreSQL schema via `ALEMBIC_DATABASE_URL=... alembic upgrade head`.
+  2. Inspect counts read-only (dry-run by default without `--execute`).
+  3. Copy tables in foreign-key parent-to-child order inside one atomic PostgreSQL transaction (`--execute`).
+  4. Verify exact table-by-table row counts, referential integrity queries, `synthetic_mobile_allocations` active/retired parity, and `export_batches` / `store_export_batches` counts.
+  5. **Rollback strategy**: Any target failure rolls back the PostgreSQL transaction leaving zero partial rows while the source SQLite file remains read-only and untouched; schema rollback uses `alembic downgrade base` or pre-migration `pg_dump` restore.
+
+---
+
+## 20. Docker Containerization & Local Compose Testing (Phase 2)
+
+- **Backend Container (`backend/Dockerfile`, `.dockerignore`)**:
+  - `python:3.13-slim` base image installing `tesseract-ocr`, `tesseract-ocr-eng`, and `libglib2.0-0`, running as non-root `appuser` (`uid=10001`).
+  - Declares all runtime deps in `backend/requirements.txt` (including `pytesseract>=0.3.13`, `pillow>=10.0.0`, `psycopg[binary]>=3.2.0`, `alembic>=1.14.0`, `argon2-cffi>=23.1.0`).
+  - `.dockerignore` excludes `.venv/`, `frontend/`, `node_modules/`, `.git/`, `.env*`, `data/`, `backups/`, `*.db`, `tests/`, and `reference/*.pdf`; image copies only `backend/`, `alembic.ini`, `alembic/`, and the authoritative Excel templates (`reference/Product_Master_Data.xlsx`, `reference/cust.xlsx`).
+  - Sets `OMP_THREAD_LIMIT=2` and binds `exec uvicorn backend.app.main:app --host 0.0.0.0 --port ${PORT:-8000}` cleanly to honor Render's dynamic `PORT`.
+  - Docker `HEALTHCHECK` probes `http://127.0.0.1:${PORT:-8000}/api/health`.
+- **PostgreSQL + Alembic Startup Safeguard (`backend/app/main.py`, `backend/app/database.py`, `backend/app/cli/create_admin.py`)**:
+  - `Base.metadata.create_all()` runs automatically ONLY when `IS_SQLITE` is `True`; PostgreSQL schema creation/evolution is controlled explicitly via Alembic (`alembic upgrade head`) so starting FastAPI prior to Alembic never causes `DuplicateTable` errors or silently skips migration state.
+- **Local Integration Stack (`docker-compose.yml`)**:
+  - Orchestrates `db` (`postgres:16-alpine` with `pg_isready` healthcheck and persistent `postgres_data` volume) + `backend` (connected over Compose internal network, using `backend_storage` volume and explicit dev defaults isolated from host `data/app.db` and `.env`).
+
+---
+
+## 21. Cloudflare R2 File Storage Architecture (Phase 3)
+
+- **Pluggable Storage Factory (`backend/app/services/storage.py`)**:
+  - `get_storage_service()` selects `LocalStorageService` when `STORAGE_BACKEND=local` (default for local dev/tests) or `S3StorageService.from_settings(settings)` when `STORAGE_BACKEND=r2` (or `s3`), raising `StorageConfigurationError` cleanly if configuration is incomplete or invalid without exposing credentials.
+  - `boto3>=1.35.0` client is configured with `signature_version="s3v4"`, path-style addressing (`s3={"addressing_style": "path"}`), standard retry mode (`max_attempts=3`), and derived endpoint `https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com` when `R2_ENDPOINT_URL` is omitted (`R2_REGION=auto`).
+- **Private Bucket Access & Authenticated Streaming**:
+  - R2 buckets stay 100% private (no public `r2.dev` domain, no ACLs, no signed/public URLs leaked to the client).
+  - PDF viewing/downloading (`GET /api/invoices/{id}/file`) and product/store Excel downloads (`GET /api/export/batches/{id}/download`, `GET /api/export/stores/batches/{id}/download`) stream bytes directly from `storage.open_stream(file_path)` via FastAPI `StreamingResponse` behind authenticated HTTP-only session middleware (`require_authenticated_session`).
+  - `GET /api/health` runs `storage.check_health()` (`head_bucket` on R2; directory check on Local) and returns `StorageHealthInfo(backend, initialized, base_dir=None)` without disclosing internal paths or credentials.
+- **Structured Private Object Keys**:
+  - **R2 (`S3StorageService`)**:
+    - Invoices: `invoices/{invoice_id}/{uuid12}_{sanitized_stem}.pdf`
+    - Product exports (29-col `.xlsx`): `exports/products/{batch_id}.xlsx`
+    - Store exports (18-col `.xlsx`): `exports/stores/{batch_id}.xlsx`
+  - **Local (`LocalStorageService`)**: Preserves existing `pdfs/`, `exports/`, and `store_exports/` layouts untouched; directory traversal rejected by `normalize_object_key()` and `Path.is_relative_to()`.
+- **OCR, Deletion & Rollback Safety**:
+  - `TesseractOCRProvider` supports passing in-memory `pdf_bytes` directly from `storage.get_file(invoice.file_path)` during upload and retry (`POST /api/invoices/{id}/extract`), so OCR never depends on local filesystem paths when `STORAGE_BACKEND=r2`.
+  - Upload (`POST /api/invoices/upload`) and export (`generate_export`, `generate_store_export`) catch DB commit failures and immediately delete the newly uploaded orphan object from storage before rolling back.
+  - Deleting an invoice runs cascade DB cleanup first and purges only that invoice's object via `storage.delete_file()`, leaving unrelated files and historical export `.xlsx` objects intact.
+- **Limitations / Scope Boundaries**:
+  - Historical files on local disk (`data/storage`) are never auto-copied or deleted when switching backends; cross-backend migration belongs to the production cutover phase.
+  - Proxy streaming passes bytes through the backend worker (adequate for 1–3 concurrent users and 25 MB upload caps); free-tier Cloudflare R2 carries standard egress-free Class A/B operation quotas.
+
+---
+
+## 22. Production Deployment, CI/CD, Backup & Cost Architecture (Phase 4)
+
+- **Production Guardrails & Fail-Fast Validation (`backend/app/config.py`, `backend/app/database.py`, `backend/app/main.py`)**:
+  - `APP_ENV` (synced with `ENVIRONMENT`) controls `Settings.is_production`.
+  - When `is_production` is `True`, `validate_production_database_url()` runs on database initialization and `validate_production_config()` runs during FastAPI lifespan startup:
+    - Refuses missing `DATABASE_URL` or any `sqlite` scheme (`ConfigurationError`), preventing silent `data/app.db` creation in production.
+    - Requires `STORAGE_BACKEND=r2` and validates all `R2_*` credentials (`S3StorageService.from_settings`).
+    - Requires a non-placeholder `AUTH_SECRET_KEY` (>= 32 chars).
+    - Requires explicit non-wildcard `CORS_ALLOWED_ORIGINS` (or `CORS_ORIGINS`), and rejects `AUTH_COOKIE_SAMESITE=none` without `AUTH_COOKIE_SECURE=true`.
+- **Production Security & Reliability Hardening (`backend/app/main.py`, `invoices.py`, `tesseract_provider.py`, `Dockerfile`)**:
+  - Disables `/docs`, `/redoc`, and `/openapi.json` automatically in production unless `ENABLE_API_DOCS=true`.
+  - Adds HTTP security headers middleware (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy`, `Permissions-Policy`, production `Strict-Transport-Security`, and `Cache-Control: no-store` on `/api/auth/*`) plus a non-leaking global exception handler (`500 {"detail": "Internal server error."}`).
+  - Enforces bounded 1 MB chunked upload reads (`_read_upload_bounded`) against `MAX_UPLOAD_SIZE_BYTES` (25 MB) before memory buffering, Tesseract per-page timeout (`OCR_PAGE_TIMEOUT_SECONDS=30`), bounded OCR semaphore (`OCR_MAX_CONCURRENCY=2`), and clean shutdown (`engine.dispose()`).
+  - Container runs `--workers 1 --proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 30` as non-root `appuser`.
+- **Render Blueprint & Controlled Release Order (`render.yaml`)**:
+  - Provision order: (1) Managed PostgreSQL `srijain-invoice-db` (Postgres 16), (2) Docker Web Service `srijain-invoice-api`, (3) Set `sync:false` env vars (`R2_*`, `CORS_ALLOWED_ORIGINS`, synthetic mobile bounds), (4) Run `preDeployCommand: alembic upgrade head` (single pre-deploy step, never per-worker auto-migration), (5) Verify `/api/health` (`200 healthy`), (6) Run `python -m backend.app.cli.create_admin` once.
+- **GitHub Actions CI/CD (`.github/workflows/ci.yml`)**:
+  - Runs on `pull_request` (`main`), `push` (`main`), and `workflow_dispatch` with minimum `permissions: { contents: read }`.
+  - 4 mandatory jobs: `backend` (PostgreSQL 16 service container, `compileall`, `ruff` critical checks, Alembic upgrade/downgrade/check, production fail-fast check, full `pytest` suite with `TEST_POSTGRES_URL`), `docker` (image build, non-root check, Tesseract check, clean `/app`, `/api/health` smoke check), `frontend` (`npm ci`, `typecheck`, `lint`, `build`), and `security` (`pip-audit`, `npm audit --omit=dev --audit-level=high`, tracked-file secret/DB audit).
+  - Native Render (`autoDeployTrigger: checksPass`) and Vercel GitHub integrations handle production deployments only after CI checks pass on `main`.
+- **PostgreSQL Backup & Disaster Recovery Strategy**:
+  - **Render Managed Backups vs. R2**: Cloudflare R2 stores PDFs and exported `.xlsx` objects ONLY — it is not a PostgreSQL backup. Relational tables (`users`, `invoices`, `stores`, `product_rows`, `synthetic_mobile_allocations`, `export_batches`, `store_export_batches`) must be backed up independently of R2.
+  - **Managed Point-in-Time / Daily Snapshots**: Use Render Paid PostgreSQL automated daily physical backups / PITR (free Postgres plans do not retain durable long-term backups).
+  - **Independent Logical Backup (`pg_dump`)**: Schedule off-platform encrypted logical dumps (`pg_dump --format=custom --no-owner --no-acl "$DATABASE_URL" > invoice_db_$(date -u +%Y%m%d).dump`) stored securely off-host alongside archived historical exports; test restore monthly into a staging database (`pg_restore --clean --if-exists --dbname "$TARGET_URL"` followed by `alembic current` and row-count checks). Keep retention non-destructive per audit rules until explicit client retention policy is approved.
+- **Service Cost & Plan Checklist (Verify Current Vendor Pricing Before Provisioning)**:
+  - **Render Web Service**: Paid tier (e.g. Starter/Standard) required to avoid free-tier spin-down sleep delays, 512 MB RAM OOM risk during Tesseract OCR + PDF rasterization, and ensure predictable CPU/graceful restarts.
+  - **Render PostgreSQL**: Paid tier required because Render Free PostgreSQL instances expire after 30 days and lack persistent production SLA/backups.
+  - **Cloudflare R2**: Standard tier (`STORAGE_BACKEND=r2`); Class A/B operation monthly free allowances and storage GB limits must be checked on Cloudflare billing prior to client onboarding (egress via backend proxy avoids R2 public bandwidth fees, though backend outbound bandwidth still applies).
+  - **Vercel**: Verify Hobby vs Pro commercial-use licensing terms and bandwidth limits for client business hosting before deploying Phase 5.
+  - **GitHub Actions**: Public vs private repository free CI minutes quota (Linux runners) must be checked against PR frequency.

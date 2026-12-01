@@ -3,34 +3,52 @@ from pathlib import Path
 from typing import Generator
 from sqlalchemy import create_engine, inspect, text, event
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
-from backend.app.config import get_settings
+from backend.app.config import get_settings, validate_production_database_url
 
 settings = get_settings()
 
+
+def normalize_database_url(raw_url: str) -> str:
+    """Normalize Render/Heroku-style postgres URLs to SQLAlchemy's psycopg v3 driver."""
+    url = (raw_url or "").strip()
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://"):]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://"):]
+    return url
+
+
+validate_production_database_url(settings)
+DATABASE_URL = normalize_database_url(settings.database_url)
+IS_SQLITE = DATABASE_URL.startswith("sqlite")
+
 # Prepare directory if SQLite database path is used
-if settings.database_url.startswith("sqlite"):
-    db_path = settings.database_url.replace("sqlite:///", "")
+if IS_SQLITE:
+    db_path = DATABASE_URL.replace("sqlite:///", "")
     if db_path != ":memory:":
         parent_dir = Path(db_path).parent
         parent_dir.mkdir(parents=True, exist_ok=True)
     engine = create_engine(
-        settings.database_url,
+        DATABASE_URL,
         connect_args={"check_same_thread": False},
-        echo=False
+        echo=False,
     )
 else:
-    # PostgreSQL / other production databases
+    # PostgreSQL (Render / local PostgreSQL)
     engine = create_engine(
-        settings.database_url,
+        DATABASE_URL,
         pool_pre_ping=True,
-        echo=False
+        pool_size=5,
+        max_overflow=10,
+        pool_recycle=1800,
+        echo=False,
     )
 
 
 @event.listens_for(engine, "connect")
 def set_sqlite_pragma(dbapi_connection, connection_record):
     """Enforce foreign key constraints on SQLite connections."""
-    if settings.database_url.startswith("sqlite"):
+    if IS_SQLITE:
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()
@@ -43,6 +61,9 @@ Base = declarative_base()
 def migrate_store_country_defaults(bind) -> None:
     """Add country provenance and default legacy blank store countries safely."""
     with bind.begin() as connection:
+        tables = set(inspect(connection).get_table_names())
+        if "stores" not in tables:
+            return
         columns = {
             column["name"] for column in inspect(connection).get_columns("stores")
         }
@@ -74,7 +95,7 @@ def migrate_product_pricing_columns(bind) -> None:
         alters = [
             ("raw_net_amount", "ALTER TABLE product_rows ADD COLUMN raw_net_amount FLOAT"),
             ("tax_treatment", "ALTER TABLE product_rows ADD COLUMN tax_treatment VARCHAR(40)"),
-            ("gst_included_in_amount", "ALTER TABLE product_rows ADD COLUMN gst_included_in_amount BOOLEAN NOT NULL DEFAULT 0"),
+            ("gst_included_in_amount", "ALTER TABLE product_rows ADD COLUMN gst_included_in_amount BOOLEAN NOT NULL DEFAULT FALSE"),
             ("purchase_price_source", "ALTER TABLE product_rows ADD COLUMN purchase_price_source VARCHAR(30) NOT NULL DEFAULT 'auto_calculated'"),
             ("sale_price_source", "ALTER TABLE product_rows ADD COLUMN sale_price_source VARCHAR(30) NOT NULL DEFAULT 'auto_calculated'"),
             ("pricing_confidence", "ALTER TABLE product_rows ADD COLUMN pricing_confidence VARCHAR(20) NOT NULL DEFAULT 'uncertain'"),
@@ -178,7 +199,7 @@ def cleanup_store_invoice_links(bind) -> None:
             }
             if "is_active" not in columns:
                 connection.execute(
-                    text("ALTER TABLE stores ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT 1")
+                    text("ALTER TABLE stores ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT TRUE")
                 )
             if "mobile_source" not in columns:
                 connection.execute(
@@ -189,7 +210,7 @@ def cleanup_store_invoice_links(bind) -> None:
                         """
                         UPDATE stores
                         SET mobile_source = CASE
-                            WHEN is_manually_edited = 1 THEN 'manual'
+                            WHEN is_manually_edited = TRUE THEN 'manual'
                             ELSE 'ocr_extracted'
                         END
                         WHERE mobile_no IS NOT NULL AND TRIM(mobile_no) != ''
@@ -215,8 +236,8 @@ def cleanup_store_invoice_links(bind) -> None:
                         text(
                             """
                             UPDATE stores
-                            SET is_active = 0, review_status = 'pending', default_document_no = NULL
-                            WHERE is_active = 1
+                            SET is_active = FALSE, review_status = 'pending', default_document_no = NULL
+                            WHERE is_active = TRUE
                               AND id NOT IN (SELECT DISTINCT store_id FROM store_invoice_links)
                               AND id IN (SELECT DISTINCT store_id FROM store_export_items)
                             """
@@ -227,7 +248,7 @@ def cleanup_store_invoice_links(bind) -> None:
                         text(
                             """
                             DELETE FROM stores
-                            WHERE is_active = 1
+                            WHERE is_active = TRUE
                               AND id NOT IN (SELECT DISTINCT store_id FROM store_invoice_links)
                               AND id NOT IN (SELECT DISTINCT store_id FROM store_export_items)
                             """
@@ -238,7 +259,7 @@ def cleanup_store_invoice_links(bind) -> None:
                         text(
                             """
                             DELETE FROM stores
-                            WHERE is_active = 1
+                            WHERE is_active = TRUE
                               AND id NOT IN (SELECT DISTINCT store_id FROM store_invoice_links)
                             """
                         )
@@ -303,14 +324,16 @@ def migrate_auth_schema(bind) -> None:
     """Create or migrate authentication tables and columns idempotently without touching business data."""
     import backend.app.models.auth  # noqa: F401 - register auth tables on Base.metadata
 
-    Base.metadata.create_all(
-        bind=bind,
-        tables=[
-            Base.metadata.tables["users"],
-            Base.metadata.tables["user_sessions"],
-            Base.metadata.tables["password_reset_tokens"],
-        ],
-    )
+    dialect_name = getattr(getattr(bind, "dialect", None), "name", "sqlite")
+    if dialect_name == "sqlite":
+        Base.metadata.create_all(
+            bind=bind,
+            tables=[
+                Base.metadata.tables["users"],
+                Base.metadata.tables["user_sessions"],
+                Base.metadata.tables["password_reset_tokens"],
+            ],
+        )
 
     with bind.begin() as connection:
         inspector = inspect(connection)
@@ -318,11 +341,11 @@ def migrate_auth_schema(bind) -> None:
         if "users" in tables:
             user_cols = {col["name"] for col in inspector.get_columns("users")}
             alters = [
-                ("must_change_password", "ALTER TABLE users ADD COLUMN must_change_password BOOLEAN NOT NULL DEFAULT 0"),
+                ("must_change_password", "ALTER TABLE users ADD COLUMN must_change_password BOOLEAN NOT NULL DEFAULT FALSE"),
                 ("failed_login_attempts", "ALTER TABLE users ADD COLUMN failed_login_attempts INTEGER NOT NULL DEFAULT 0"),
-                ("locked_until", "ALTER TABLE users ADD COLUMN locked_until TIMESTAMP"),
-                ("last_login_at", "ALTER TABLE users ADD COLUMN last_login_at TIMESTAMP"),
-                ("password_changed_at", "ALTER TABLE users ADD COLUMN password_changed_at TIMESTAMP"),
+                ("locked_until", "ALTER TABLE users ADD COLUMN locked_until TIMESTAMP WITH TIME ZONE"),
+                ("last_login_at", "ALTER TABLE users ADD COLUMN last_login_at TIMESTAMP WITH TIME ZONE"),
+                ("password_changed_at", "ALTER TABLE users ADD COLUMN password_changed_at TIMESTAMP WITH TIME ZONE"),
             ]
             for col_name, ddl in alters:
                 if col_name not in user_cols:

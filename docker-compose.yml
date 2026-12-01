@@ -1,0 +1,42 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-invoice_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local_dev_postgres_only}
+      POSTGRES_DB: ${POSTGRES_DB:-invoice_db}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-invoice_user} -d ${POSTGRES_DB:-invoice_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ENVIRONMENT: ${COMPOSE_ENVIRONMENT:-development}
+      PORT: ${PORT:-8000}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-invoice_user}:${POSTGRES_PASSWORD:-local_dev_postgres_only}@db:5432/${POSTGRES_DB:-invoice_db}
+      LOCAL_STORAGE_DIR: /app/data/storage
+      AUTH_SECRET_KEY: ${COMPOSE_AUTH_SECRET_KEY:-local-docker-compose-dev-secret-key-not-for-prod-123456}
+      CORS_ORIGINS: ${COMPOSE_CORS_ORIGINS:-["http://localhost:5173","http://127.0.0.1:5173"]}
+      SYNTHETIC_MOBILE_PREFIXES: ${SYNTHETIC_MOBILE_PREFIXES:-1,2,3,4,5}
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:${PORT:-8000}"
+    volumes:
+      - backend_storage:/app/data/storage
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  backend_storage:

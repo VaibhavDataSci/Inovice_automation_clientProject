@@ -20,7 +20,7 @@ class ExportBatch(Base):
     source_invoice_ids = Column(JSON, nullable=False)  # Array of invoice UUIDs included
 
     exported_by = Column(String(100), nullable=True)
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
     def __repr__(self) -> str:
         return f"<ExportBatch id={self.id} file={self.filename} rows={self.row_count}>"

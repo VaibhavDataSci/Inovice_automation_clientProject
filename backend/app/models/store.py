@@ -22,6 +22,7 @@ from sqlalchemy import (
     JSON,
     UniqueConstraint,
     Index,
+    true,
 )
 from sqlalchemy.orm import relationship
 from backend.app.database import Base
@@ -131,17 +132,17 @@ class Store(Base):
 
     # Active lifecycle flag: False when archived after its last source invoice is deleted
     # (preserved only for historical StoreExportItem foreign-key integrity)
-    is_active = Column(Boolean, nullable=False, default=True, server_default="1", index=True)
+    is_active = Column(Boolean, nullable=False, default=True, server_default=true(), index=True)
 
     # Optimistic concurrency: set to updated_at on every write
-    expected_updated_at = Column(DateTime, nullable=True)
+    expected_updated_at = Column(DateTime(timezone=True), nullable=True)
 
     # Timestamps
     created_at = Column(
-        DateTime, default=lambda: datetime.now(timezone.utc), nullable=False
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
     )
     updated_at = Column(
-        DateTime,
+        DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         onupdate=lambda: datetime.now(timezone.utc),
         nullable=False,
@@ -193,7 +194,7 @@ class StoreInvoiceLink(Base):
     # Marks the invoice that provides the default Document No for export
     is_primary = Column(Boolean, nullable=False, default=False)
     linked_at = Column(
-        DateTime, default=lambda: datetime.now(timezone.utc), nullable=False
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
     )
 
     # -----------------------------------------------------------------------
@@ -227,8 +228,8 @@ class SyntheticMobileAllocation(Base):
     store_id = Column(String(36), ForeignKey("stores.id", ondelete="SET NULL"), nullable=True, index=True)
     # "active" | "retired"
     status = Column(String(20), nullable=False, default="active", index=True)
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
-    retired_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    retired_at = Column(DateTime(timezone=True), nullable=True)
 
     def __repr__(self) -> str:
         return f"<SyntheticMobileAllocation mobile={self.mobile_no} store={self.store_id} status={self.status}>"

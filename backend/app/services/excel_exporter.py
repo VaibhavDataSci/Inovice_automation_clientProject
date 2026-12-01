@@ -293,26 +293,34 @@ class ExcelExporter:
         timestamp_str = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
         export_filename = f"Export_MasterData_{timestamp_str}_{batch_id[:8]}.xlsx"
 
-        # Save to persistent storage
-        rel_storage_path = storage.save_file(
+        # Save to persistent private storage (Local or R2)
+        rel_storage_path = storage.save_product_export(
+            batch_id=batch_id,
             content=file_bytes,
             filename=export_filename,
-            subfolder="exports",
         )
 
-        # Record export batch in database
-        export_batch = ExportBatch(
-            id=batch_id,
-            filename=export_filename,
-            file_path=rel_storage_path,
-            row_count=len(eligible_rows),
-            source_invoice_count=len(invoice_ids),
-            source_invoice_ids=invoice_ids,
-            exported_by=exported_by,
-        )
-        db.add(export_batch)
-        db.commit()
-        db.refresh(export_batch)
+        # Record export batch in database; remove uploaded object if DB transaction fails
+        try:
+            export_batch = ExportBatch(
+                id=batch_id,
+                filename=export_filename,
+                file_path=rel_storage_path,
+                row_count=len(eligible_rows),
+                source_invoice_count=len(invoice_ids),
+                source_invoice_ids=invoice_ids,
+                exported_by=exported_by,
+            )
+            db.add(export_batch)
+            db.commit()
+            db.refresh(export_batch)
+        except Exception:
+            db.rollback()
+            try:
+                storage.delete_file(rel_storage_path)
+            except Exception:
+                logger.warning("Cleanup of orphan export object '%s' failed after DB rollback.", rel_storage_path)
+            raise
 
         logger.info(
             "Export batch %s created: %d rows from %d invoices saved to %s",

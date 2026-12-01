@@ -3,16 +3,16 @@
 The coding agent must update this file at the end of every work session. Do not claim completion without test evidence.
 
 ## Current status
-- **Active Module**: Authentication & Unified Platform (Track 1 + Track 2)
-- **Current Phase**: Secure Client Authentication Implementation (**COMPLETED**)
+- **Active Module**: Render Production Readiness (Phase 4 Completed; awaiting approval for Phase 5)
+- **Current Phase**: Phase 4 — Production Deployment Architecture, Render + CI/CD (**COMPLETED**)
 - **Baseline Status**:
-  - **Authentication & Access Control**: Enabled application-wide with `ADMIN` and `CLIENT` roles, Argon2id password hashing (`argon2-cffi`), PostgreSQL/SQLite persistent DB sessions (`user_sessions`), HTTP-only `invoice_session` cookies, double-submit `invoice_csrf` + `X-CSRF-Token` verification, login brute-force rate limiting + DB lockout, single-use admin-issued password reset tokens, and one-time initial-admin CLI setup (`python -m backend.app.cli.create_admin`). All sensitive invoice, product, store, PDF, and export endpoints are protected; only `/`, `/api/health`, `/api/auth/login`, and `/api/auth/password-reset/confirm` remain public.
-  - **Track 1 (Product Details Extraction)**: Fully operational. Centralized `pricing_service.py` computes GST-inclusive unit Purchase Price (`(Taxable × (1 + GST/100)) ÷ Qty` or `Net Amt ÷ Qty` when net already includes GST, using `Decimal` `ROUND_HALF_UP` to 2 decimal places) and auto-populates `Sale Price = Purchase Price × 1.20`. 29-column `Item Import` export preserved intact.
-  - **Track 2 (Store Details Extraction)**: Fully operational and preserved without regressions.
-  - **Full test suite**: **285 tests passing (100% green)** across 14 test modules (including 14 dedicated security & workflow tests in `tests/test_auth.py`).
-  - **Frontend build**: Production build passes cleanly with 0 TypeScript errors (`tsc -b && vite build` in 1.43s).
-  - **Status**: **All Phases (0 to 6), Change Requests & Authentication Implementation Completed**.
-- **Last updated**: 2026-12-01
+  - **Render Blueprint & Production Guardrails (`render.yaml`, `backend/app/config.py`, `backend/app/database.py`, `backend/app/main.py`)**: Managed PostgreSQL (`srijain-invoice-db`) + Docker Web Service (`srijain-invoice-api`, `preDeployCommand: alembic upgrade head`, `autoDeployTrigger: checksPass`, `/api/health`), strict fail-fast refusal of SQLite/local storage/weak secrets/wildcard CORS in production (`APP_ENV=production`), production `/docs` disabled, HTTP security headers, bounded chunked upload reads, Tesseract page timeout (`30s`) & semaphore (`2`), proxy headers & graceful DB pool shutdown (`engine.dispose()`).
+  - **GitHub Actions CI/CD (`.github/workflows/ci.yml`)**: Automated PR/main/dispatch checks (`permissions: contents: read`) covering `backend` (Postgres 16, static checks, Alembic upgrade/downgrade/check, full pytest), `docker` (non-root, Tesseract, hygiene, health, prod fail-fast), `frontend` (`npm ci`, `typecheck`, `lint`, `build`), and `security` (`pip-audit`, `npm audit`, tracked secret/DB audit).
+  - **Cloudflare R2 Storage (`S3StorageService`)**: `boto3>=1.35.0` (`1.44.17`) private object storage (`STORAGE_BACKEND=r2`) integrated alongside preserved `LocalStorageService` (`STORAGE_BACKEND=local`), private `StreamingResponse` downloads, and orphan rollback cleanup.
+  - **PostgreSQL & Alembic Priority Fix (`alembic/env.py`)**: Prioritized `config.get_main_option("sqlalchemy.url")` ahead of `ALEMBIC_DATABASE_URL` so programmatic SQLite tests run isolated even when `ALEMBIC_DATABASE_URL` is exported.
+  - **Full Combined Suite (SQLite + Live PostgreSQL 16)**: **309 passed, 0 failed, 0 skipped** in `164.97s` (`TEST_POSTGRES_URL` set against Compose `postgres:16-alpine`).
+  - **Frontend Verification**: `npm run typecheck`, `npm run lint`, `npm run build` (`1.44s`), and `npm audit --omit=dev --audit-level=high` (`0 vulnerabilities`).
+- **Last updated**: 2026-12-02
 
 ---
 
@@ -72,6 +72,97 @@ The coding agent must update this file at the end of every work session. Do not 
 ---
 
 ## Session log
+
+### Render Readiness Phase 4 — Production Deployment Architecture, Render + CI/CD (2026-12-01)
+
+#### Changes Delivered
+- **Production Config & SQLite Refusal Guardrails (`backend/app/config.py`, `backend/app/database.py`, `backend/app/main.py`, `.env.example`, `alembic/env.py`)**:
+  - Added Phase 4 env aliases (`APP_ENV`, `CORS_ALLOWED_ORIGINS`, `AUTH_COOKIE_SECURE`, `AUTH_COOKIE_SAMESITE`, `AUTH_COOKIE_DOMAIN`, `ENABLE_API_DOCS`, `OCR_PAGE_TIMEOUT_SECONDS`, `OCR_MAX_CONCURRENCY`).
+  - Added `validate_production_database_url()` and `validate_production_config()` refusing missing/default or explicit SQLite URLs, `STORAGE_BACKEND=local`, weak/missing `AUTH_SECRET_KEY`, and wildcard/missing CORS in production (`APP_ENV=production`) before any engine creation or `data/app.db` access.
+  - Prioritized programmatic `config.get_main_option("sqlalchemy.url")` over `ALEMBIC_DATABASE_URL` in `alembic/env.py` so isolated migration tests cannot be hijacked by shell env vars.
+- **Security & Reliability Hardening (`backend/app/main.py`, `backend/app/api/routes/invoices.py`, `backend/app/services/ocr/tesseract_provider.py`, `backend/Dockerfile`)**:
+  - Disabled `/docs`, `/redoc`, and `/openapi.json` automatically in production; restricted CORS methods and headers explicitly.
+  - Added security headers middleware (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy`, `Permissions-Policy`, production `Strict-Transport-Security`, `/api/auth*` `Cache-Control: no-store`) and safe global 500 JSON exception handler.
+  - Added `_read_upload_bounded()` chunked size check preventing OOM on oversized uploads, Tesseract per-page timeout + concurrency semaphore, `engine.dispose()` on shutdown, and `--workers 1 --proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 30` in `backend/Dockerfile`.
+- **Render Blueprint & GitHub Actions CI/CD (`render.yaml`, `.github/workflows/ci.yml`, `.dockerignore`, `frontend/package.json`)**:
+  - Created `render.yaml` (`srijain-invoice-db` + Docker `srijain-invoice-api` with `preDeployCommand: alembic upgrade head`, `/api/health`, `autoDeployTrigger: checksPass`).
+  - Created `.github/workflows/ci.yml` (`permissions: contents: read`) with `backend`, `docker`, `frontend`, and `security` jobs.
+- **Tests (`tests/test_production_readiness.py`)**:
+  - Added 10 tests covering env aliases, SQLite refusal in production, missing R2/auth/CORS checks, security headers, disabled prod docs, bounded upload chunking, OCR timeouts, and CI/Render YAML validation.
+
+#### Verification & Test Results
+- **Docker Container Checks (`docker compose build backend`)**: Verified `uid=10001(appuser)`, `tesseract 5.5.0` (`eng`), zero `.env*`/`*.db`/`*.pdf`/`.github`/`tests` inside `/app`, `/api/health` (`200` + `X-Content-Type-Options: nosniff`), and `APP_ENV=production` cleanly failing fast without Postgres `DATABASE_URL`.
+- **PostgreSQL 16 Alembic Lifecycle**: Verified `alembic upgrade head` -> `current` (`0001 (head)`) -> `downgrade base` -> `upgrade head` -> `check` (`No new upgrade operations detected`) on Compose `postgres:16-alpine`.
+- **Complete Automated Suite (`TEST_POSTGRES_URL=... .venv/bin/pytest -q`)**: **309 passed, 0 failed, 0 skipped** in `164.97s` (both SQLite and live PostgreSQL 16 tests).
+- **Frontend Verification (`cd frontend`)**: `npm run typecheck`, `npm run lint`, `npm run build` (`1.44s`), and `npm audit --omit=dev --audit-level=high` (`found 0 vulnerabilities`).
+- **Local Data Preservation**: `data/app.db` verified completely untouched (`{'invoices': 1, 'product_rows': 59, 'stores': 21, 'export_batches': 5, 'store_export_batches': 7}`).
+- **Recommended Next Step**: User reviews SQLite removal classification & Phase 4 report, configures Render/R2/CI secrets, and approves starting **Phase 5** (Vercel Frontend Cross-Origin Auth, Cookie Domain/SameSite, & Authenticated Blob Downloads).
+
+---
+
+### Render Readiness Phase 3 — Cloudflare R2 File Storage Integration (2026-12-01)
+
+#### Changes Delivered
+- **Dependencies & Configuration (`backend/requirements.txt`, `backend/app/config.py`, `.env.example`, `backend/app/schemas/health.py`)**:
+  - Added `boto3>=1.35.0` (`boto3==1.44.17` installed in `.venv` and container image).
+  - Added R2 environment variables (`STORAGE_BACKEND=local|r2`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, `R2_ENDPOINT_URL`, `R2_REGION=auto`) with zero hardcoded secrets or public bucket URLs.
+  - Updated `StorageHealthInfo.base_dir` to `Optional[str] = None` so `/api/health` does not disclose local filesystem paths.
+- **Pluggable Storage Service (`backend/app/services/storage.py`)**:
+  - Preserved `LocalStorageService` (`pdfs/`, `exports/`, `store_exports/`) for local dev/testing and implemented private `S3StorageService` targeting Cloudflare R2 (`s3v4`, path-style addressing, derived `https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com` endpoint, cached thread-safe boto3 client, `put_object`, `get_object`, chunked `open_stream`, `head_object`, `delete_object`, `head_bucket` readiness check).
+  - Added `StorageConfigurationError`, `StorageOperationError`, `sanitize_filename_stem()`, `normalize_object_key()`, and structured private R2 key layout (`invoices/{invoice_id}/{uuid12}_{stem}.pdf`, `exports/products/{batch_id}.xlsx`, `exports/stores/{batch_id}.xlsx`).
+- **Route, Exporter & OCR Streaming Integration (`invoices.py`, `export.py`, `store_export.py`, `excel_exporter.py`, `store_excel_exporter.py`, `health.py`)**:
+  - Converted PDF viewing/download (`GET /api/invoices/{id}/file`) and product/store Excel export downloads (`GET /api/export/batches/{id}/download`, `GET /api/export/stores/batches/{id}/download`) to authenticated `StreamingResponse(storage.open_stream(...))` proxies.
+  - Updated invoice upload (`save_invoice_pdf`), OCR retry (`extract_invoice_pages(pdf_bytes=...)`), and Excel batch generation (`save_product_export` / `save_store_export`) with automatic orphan object cleanup if `db.commit()` fails.
+- **Tests (`tests/test_r2_storage.py`)**:
+  - Added tests covering storage factory selection, missing-config safety, R2/Local CRUD & streaming, key traversal rejection, end-to-end R2 invoice upload/preview/OCR/product export/store export/deletion/401 auth, orphan cleanup on DB rollback, missing-object 404, and live PostgreSQL 16 + R2 integration.
+
+#### Verification & Test Results
+- **Storage & Health Targeted Suite**: `.venv/bin/pytest tests/test_storage.py tests/test_r2_storage.py tests/test_health.py -v` → **14 passed, 1 skipped (PG), 0 failed**.
+- **Docker Container & R2 Parity**: Built backend image (`boto3 1.44.17`, non-root `appuser`, zero `.env`/`*.db`/`*.pdf`), verified `STORAGE_BACKEND=local` `/api/health` (`200 healthy`), missing `R2_*` safe `StorageConfigurationError`, and `STORAGE_BACKEND=r2` graceful `/api/health` readiness reporting without leaking credentials.
+- **Compose PostgreSQL 16 + R2 Suite (`tests/test_postgresql_alembic.py` + `tests/test_r2_storage.py` with `TEST_POSTGRES_URL`)**: **14 passed, 0 failed** in `2.09s`.
+- **Full SQLite Test Suite (`.venv/bin/pytest -q`)**: **295 passed, 4 skipped (live-Postgres tests require `TEST_POSTGRES_URL`), 0 failed** in `162.20s`; `data/app.db` verified completely untouched (`{'invoices': 1, 'product_rows': 59, 'stores': 21, 'export_batches': 5, 'store_export_batches': 7}`).
+- **Recommended Next Step**: User configures private Cloudflare R2 bucket & least-privilege API token, then approves **Phase 4 / Phase 5** (Render Web Service + Vercel Frontend Cross-Origin Auth & Cookie/Blob Setup).
+
+---
+
+### Render Readiness Phase 2 — Docker Containerization (2026-12-01)
+
+#### Changes Delivered
+- **Docker Packaging (`backend/Dockerfile`, `.dockerignore`, `backend/requirements.txt`)**:
+  - Added missing OCR runtime packages (`pytesseract>=0.3.13`, `pillow>=10.0.0`) to `backend/requirements.txt`.
+  - Built reproducible `python:3.13-slim` image running as non-root `appuser` (`uid=10001`), installing `tesseract-ocr` (`5.5.0`), `tesseract-ocr-eng`, and `libglib2.0-0`, setting `OMP_THREAD_LIMIT=2`, copying only `backend/`, `alembic.ini`, `alembic/`, and Excel templates (`Product_Master_Data.xlsx`, `cust.xlsx`), and binding dynamically via `exec uvicorn backend.app.main:app --host 0.0.0.0 --port ${PORT:-8000}` with an HTTP `/api/health` `HEALTHCHECK`.
+  - `.dockerignore` excludes `.venv/`, `frontend/`, `node_modules/`, `.git/`, `.env*`, `data/`, `backups/`, `*.db`, `tests/`, and `reference/*.pdf` (context size `933.72 kB`; zero secrets, sample PDFs, or local DBs inside image).
+- **Local Docker Compose Integration (`docker-compose.yml`)**:
+  - Added `db` (`postgres:16-alpine` with `pg_isready` healthcheck and `postgres_data` volume) and `backend` (`depends_on: db` healthy, `backend_storage` volume, isolated from host `data/app.db` and `.env`).
+- **PostgreSQL + Alembic Startup Safeguard (`backend/app/main.py`, `backend/app/database.py`, `backend/app/cli/create_admin.py`)**:
+  - Gated automatic `Base.metadata.create_all()` strictly to `IS_SQLITE` so PostgreSQL schema creation stays managed by Alembic without `DuplicateTable` collisions if FastAPI starts before `alembic upgrade head`.
+
+#### Verification & Test Results
+- **Image Inspection & Cleanliness**: Verified `uid=10001(appuser)`, `tesseract 5.5.0` (`eng`/`osd`), all Python imports, zero `.env`/`data/`/`reference/*.pdf` leakage, and successful in-container `TesseractOCRProvider` PDF OCR execution (`PAGES: 1`, `TEXT_LEN: 93`).
+- **Render `PORT` & Healthcheck**: Booted Compose with `PORT=10000 BACKEND_PORT=8010`; verified `127.0.0.1:8010->10000/tcp`, Docker `HEALTHCHECK=healthy`, `GET /api/health` (`200`), unauthenticated `/api/invoices` (`401`), `alembic upgrade head` → `0001 (head)`, and `alembic check` (`No new upgrade operations detected`).
+- **Compose PostgreSQL 16 Suite (`tests/test_postgresql_alembic.py` with `TEST_POSTGRES_URL`)**: **5 passed, 0 failed** in `1.33s`.
+- **Full SQLite Test Suite (`.venv/bin/pytest -q`)**: **287 passed, 3 skipped, 0 failed** in `184.09s`; local SQLite `/api/health` (`200`) and `data/app.db` verified completely untouched (`{'invoices': 1, 'product_rows': 59, 'stores': 21, 'export_batches': 5, 'store_export_batches': 7}`).
+
+---
+
+### Render Readiness Phase 1 — PostgreSQL Migration Readiness & Alembic (2026-12-01)
+
+#### Changes Delivered
+- **PostgreSQL Driver, URL Normalization & SQL Compatibility (`backend/requirements.txt`, `backend/app/database.py`, `backend/app/models/*.py`)**:
+  - Added `psycopg[binary]>=3.2.0` and `alembic>=1.14.0`.
+  - Added `normalize_database_url()` rewriting `postgres://` and `postgresql://` to `postgresql+psycopg://` while retaining SQLite for local development/tests, and configured PostgreSQL pooling (`pool_pre_ping=True`, `pool_size=5`, `max_overflow=10`, `pool_recycle=1800`).
+  - Replaced all SQLite-only integer-boolean SQL (`= 1`, `= 0`, `DEFAULT 0/1`) in `database.py` with dialect-safe `TRUE` / `FALSE` and updated `Store.is_active` to `server_default=true()`.
+  - Upgraded all timestamp columns across `invoice.py`, `product_row.py`, `approval.py`, `store.py`, and `store_export.py` to `DateTime(timezone=True)`.
+- **Alembic Setup (`alembic.ini`, `alembic/env.py`, `alembic/versions/0001_initial_schema.py`)**:
+  - Created initial revision `0001_initial_schema.py` covering all 11 tables, indexes, foreign keys, cascades, and unique constraints; verified `alembic upgrade head`, `alembic check` (zero drift), `alembic downgrade base`, and re-upgrade on both PostgreSQL 18 and SQLite (`render_as_batch=True`).
+- **Safe SQLite-to-PostgreSQL Migration Tool (`scripts/migrate_sqlite_to_postgres.py`)**:
+  - Implements FK-ordered transactional copy (`--execute`) and read-only dry-run checks verifying table row counts, foreign keys, synthetic mobile registry (`active` & `retired`), and export batch history without touching `data/app.db`.
+
+#### Test Results
+- **Live Disposable PostgreSQL 18 Suite (`tests/test_postgresql_alembic.py` with `TEST_POSTGRES_URL`)**: **5 passed, 0 failed** in `0.95s` (Alembic upgrade/downgrade/upgrade, startup helpers, users/sessions, invoices/products/stores/cascades, synthetic mobile allocation/retirement/non-reuse, SQLite→Postgres migration integrity, and end-to-end FastAPI API CRUD/export).
+- **Full SQLite Test Suite (`.venv/bin/pytest -q`)**: **287 passed, 3 skipped (Postgres-only tests when `TEST_POSTGRES_URL` is unset), 0 failed** in `162.39s`.
+
+---
 
 ### Secure Client Authentication Implementation (2026-12-01)
 

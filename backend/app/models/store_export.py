@@ -27,7 +27,7 @@ class StoreExportBatch(Base):
     store_ids = Column(JSON, nullable=False)  # Array of Store UUIDs included
     invoice_references = Column(JSON, nullable=True)  # Map of store_id -> invoice_number
     exported_by = Column(String(100), nullable=True)
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
     # Line-item relationships for granular traceability
     items = relationship(

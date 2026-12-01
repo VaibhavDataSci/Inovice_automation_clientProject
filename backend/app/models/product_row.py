@@ -129,15 +129,15 @@ class ProductRow(Base):
     # Status: 'pending', 'needs_review', 'verified', 'rejected'
     review_status = Column(String(50), default="pending", nullable=False)
     is_approved = Column(Boolean, default=False, nullable=False)  # Mandatory before export
-    approved_at = Column(DateTime, nullable=True)
+    approved_at = Column(DateTime(timezone=True), nullable=True)
     approved_by = Column(String(100), nullable=True)
     validation_warnings = Column(JSON, nullable=True)  # List of issues e.g. ["Missing Brand", "Missing Sale Price"]
     is_manually_edited = Column(Boolean, default=False, nullable=False)
 
     # Timestamps
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at = Column(
-        DateTime,
+        DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
         onupdate=lambda: datetime.now(timezone.utc),
         nullable=False,

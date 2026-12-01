@@ -1,12 +1,12 @@
 from datetime import datetime, timezone
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 from pydantic import BaseModel, Field
 
 
 class StorageHealthInfo(BaseModel):
     backend: str
     initialized: bool
-    base_dir: str
+    base_dir: Optional[str] = None
 
 
 class HealthResponse(BaseModel):

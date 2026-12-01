@@ -1,0 +1,73 @@
+# Render Blueprint for Supplier Invoice to Excel Automation (Phase 4)
+# Recommended Deployment Order:
+# 1. Provision managed PostgreSQL database (srijain-invoice-db)
+# 2. Deploy Docker Web Service (srijain-invoice-api) using backend/Dockerfile
+# 3. Configure all sync:false secrets (R2 credentials, CORS_ALLOWED_ORIGINS, synthetic mobile bounds)
+# 4. Run preDeployCommand (`alembic upgrade head`) before traffic cutover
+# 5. Verify GET /api/health returns 200 {"status": "healthy"}
+# 6. Run one-time CLI bootstrap (`python -m backend.app.cli.create_admin`)
+
+databases:
+  - name: srijain-invoice-db
+    databaseName: invoice_db
+    user: invoice_user
+    plan: basic-256mb
+    postgresMajorVersion: "16"
+
+services:
+  - type: web
+    name: srijain-invoice-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    plan: standard
+    healthCheckPath: /api/health
+    preDeployCommand: alembic upgrade head
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: ENVIRONMENT
+        value: production
+      - key: LOG_LEVEL
+        value: INFO
+      - key: ENABLE_API_DOCS
+        value: "false"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: srijain-invoice-db
+          property: connectionString
+      - key: STORAGE_BACKEND
+        value: r2
+      - key: R2_REGION
+        value: auto
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_BUCKET_NAME
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_ENDPOINT_URL
+        sync: false
+      - key: AUTH_SECRET_KEY
+        generateValue: true
+      - key: AUTH_COOKIE_SECURE
+        value: "true"
+      - key: AUTH_COOKIE_SAMESITE
+        value: lax
+      - key: AUTH_COOKIE_DOMAIN
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: OCR_PAGE_TIMEOUT_SECONDS
+        value: "30"
+      - key: OCR_MAX_CONCURRENCY
+        value: "2"
+      - key: SYNTHETIC_MOBILE_PREFIXES
+        value: "1,2,3,4,5"
+      - key: SYNTHETIC_MOBILE_START
+        sync: false
+      - key: SYNTHETIC_MOBILE_END
+        sync: false

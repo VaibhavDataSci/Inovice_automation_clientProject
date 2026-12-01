@@ -17,7 +17,7 @@ import getpass
 import os
 import sys
 
-from backend.app.database import Base, SessionLocal, engine, migrate_auth_schema
+from backend.app.database import Base, IS_SQLITE, SessionLocal, engine, migrate_auth_schema
 from backend.app.services.auth_service import (
     InitialAdminExistsError,
     ValidationAuthError,
@@ -61,7 +61,8 @@ def main(argv: list[str] | None = None) -> int:
 
     # Ensure database schema exists cleanly without touching business rows
     import backend.app.models  # noqa: F401
-    Base.metadata.create_all(bind=engine)
+    if IS_SQLITE:
+        Base.metadata.create_all(bind=engine)
     migrate_auth_schema(engine)
 
     db = SessionLocal()

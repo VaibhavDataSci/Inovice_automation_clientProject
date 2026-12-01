@@ -413,11 +413,11 @@ class StoreExcelExporter:
         timestamp_str = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
         export_filename = f"Export_ClientImport_{timestamp_str}_{batch_id[:8]}.xlsx"
 
-        # Save to persistent storage
-        rel_storage_path = storage.save_file(
+        # Save to persistent private storage (Local or R2)
+        rel_storage_path = storage.save_store_export(
+            batch_id=batch_id,
             content=file_bytes,
             filename=export_filename,
-            subfolder="store_exports",
         )
 
         # Build mapping of store_id -> invoice_number
@@ -425,32 +425,40 @@ class StoreExcelExporter:
         for s, lnk, cols in eligible_entries:
             inv_ref_map[s.id] = cols[12] or (lnk.invoice_number if lnk else "None")
 
-        # Record export batch in database
-        store_export_batch = StoreExportBatch(
-            id=batch_id,
-            filename=export_filename,
-            file_path=rel_storage_path,
-            store_count=len(eligible_entries),
-            store_ids=[s.id for s, _, _ in eligible_entries],
-            invoice_references=inv_ref_map,
-            exported_by=exported_by,
-        )
-        db.add(store_export_batch)
-        db.flush()
-
-        # Add individual StoreExportItem records for line-level traceability
-        for s, lnk, cols in eligible_entries:
-            item = StoreExportItem(
-                batch_id=batch_id,
-                store_id=s.id,
-                selected_invoice_id=lnk.invoice_id if lnk else None,
-                document_no_used=cols[12],
-                document_type_used=cols[11],
+        # Record export batch in database; clean up orphan object if DB fails
+        try:
+            store_export_batch = StoreExportBatch(
+                id=batch_id,
+                filename=export_filename,
+                file_path=rel_storage_path,
+                store_count=len(eligible_entries),
+                store_ids=[s.id for s, _, _ in eligible_entries],
+                invoice_references=inv_ref_map,
+                exported_by=exported_by,
             )
-            db.add(item)
+            db.add(store_export_batch)
+            db.flush()
 
-        db.commit()
-        db.refresh(store_export_batch)
+            # Add individual StoreExportItem records for line-level traceability
+            for s, lnk, cols in eligible_entries:
+                item = StoreExportItem(
+                    batch_id=batch_id,
+                    store_id=s.id,
+                    selected_invoice_id=lnk.invoice_id if lnk else None,
+                    document_no_used=cols[12],
+                    document_type_used=cols[11],
+                )
+                db.add(item)
+
+            db.commit()
+            db.refresh(store_export_batch)
+        except Exception:
+            db.rollback()
+            try:
+                storage.delete_file(rel_storage_path)
+            except Exception:
+                logger.warning("Cleanup of orphan store export object '%s' failed after DB rollback.", rel_storage_path)
+            raise
 
         logger.info(
             "Store export batch %s created: %d stores exported to %s",

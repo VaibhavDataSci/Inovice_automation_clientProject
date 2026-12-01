@@ -314,3 +314,34 @@ Record business/technical decisions with date, rationale, alternatives, and appr
   - Enforce double-submit CSRF (`invoice_csrf` cookie + `X-CSRF-Token` header verified against the server session) on all state-changing API requests.
   - Restrict account creation and deactivation strictly to `ADMIN` via authenticated endpoints, bootstrap the sole first admin via `python -m backend.app.cli.create_admin`, and support out-of-band admin-issued single-use reset tokens without requiring SMTP.
 - **Rationale**: Preserves seamless browser PDF `<iframe src>` preview and `.xlsx` `<a href>` downloads using relative `/api/...` single-origin URLs behind Caddy while preventing XSS token theft, CSRF attacks, brute-force logins, and stale revoked sessions.
+
+---
+
+## Decision 15 — Approved Production Cloud Architecture & Alembic Migrations (2026-12-01)
+- **Context**: Preparing the application for managed cloud deployment (**Vercel** frontend + **Render** FastAPI Docker backend + **Render PostgreSQL** + **Cloudflare R2** object storage) with clean schema versioning.
+- **Decisions**:
+  1. **Database Migrations (`Option A: Alembic`)**: Adopt Alembic (`alembic/`, `0001_initial_schema.py`) with `psycopg[binary]>=3.2.0`, Render `postgres://` URL normalization, timezone-aware `DateTime(timezone=True)` columns, and portable `TRUE`/`FALSE` SQL expressions across `database.py`, preserving SQLite for local dev & tests.
+  2. **File Storage (`Option B: Cloudflare R2 / S3-compatible`)**: Implemented in Phase 3 via `StorageService` interface (`S3StorageService` with `boto3`), keeping `LocalStorageService` for local dev/tests.
+  3. **Vercel ↔ Render Auth (`Option 1 prod custom subdomains / Option 2 staging cross-origin`)**: Planned for Phase 5 via `VITE_API_BASE_URL`, configurable cookie `domain`/`SameSite`, and authenticated Blob-backed previews/downloads without weakening session/CSRF security.
+
+---
+
+## Decision 16 — Private Cloudflare R2 Storage (`S3StorageService`) & Backend Streaming Proxy (2026-12-01)
+- **Context**: Render Web Services use ephemeral container filesystems across deploys/restarts unless attached to persistent storage or external object storage. Phase 3 moves invoice PDFs and Excel export batches to private Cloudflare R2 via `STORAGE_BACKEND=r2` while preserving `LocalStorageService` for local development.
+- **Decision**:
+  - Keep R2 buckets strictly **private** with zero public `r2.dev` access and stream all PDFs and `.xlsx` files through authenticated FastAPI `StreamingResponse` endpoints (`storage.open_stream`) rather than pre-signed URLs.
+  - Organize R2 keys cleanly (`invoices/{invoice_id}/{uuid12}_{stem}.pdf`, `exports/products/{batch_id}.xlsx`, `exports/stores/{batch_id}.xlsx`) while retaining existing `pdfs/`, `exports/`, `store_exports/` keys on `LocalStorageService` for seamless backwards compatibility.
+  - Run `extract_invoice_pages()` from `storage.get_file(...)` bytes during upload and OCR retries so OCR works identically without local disk access.
+  - Clean up newly uploaded objects in `except Exception` handlers if `db.commit()` fails, and keep existing local `data/storage` files untouched (no silent migration).
+- **Rationale**: Prevents unauthenticated bucket URL leakage for confidential GST tax invoices, honors existing `httpOnly` cookie authentication on file endpoints, avoids leaving orphan objects on DB transaction failures, and keeps local SQLite + filesystem development zero-config.
+
+---
+
+## Decision 17 — Production PostgreSQL Enforcement, Controlled Migrations & Native CI-Gated Deploys (2026-12-01)
+- **Context**: Moving from local SQLite + filesystem prototypes to managed cloud deployment (Render Docker Web Service + Render PostgreSQL + Cloudflare R2 + Vercel + GitHub Actions) requires guaranteeing production never silently falls back to ephemeral local SQLite or unmigrated schemas.
+- **Decisions**:
+  - **Strict Production Fail-Fast**: `APP_ENV=production` / `ENVIRONMENT=production` requires an explicit PostgreSQL `DATABASE_URL`, `STORAGE_BACKEND=r2` with complete R2 credentials, >=32-char `AUTH_SECRET_KEY`, and explicit non-wildcard `CORS_ALLOWED_ORIGINS`. Importing `backend.app.database` with SQLite in production raises `ConfigurationError` immediately without creating `data/app.db`.
+  - **Defer Physical Deletion of Local SQLite Dev/Test Layer**: Preserve `data/app.db` (`340 KB`), `data/storage/` (`6.7 MB`), `scripts/migrate_sqlite_to_postgres.py`, and temp-file SQLite unit test fixtures untouched until production PostgreSQL is deployed and verified; classify every SQLite reference for client review.
+  - **Controlled Schema Migrations**: `render.yaml` executes `alembic upgrade head` strictly inside Render's single `preDeployCommand` hook rather than running migrations automatically per container instance boot.
+  - **CI-Gated Native Deploys**: Use a single `.github/workflows/ci.yml` pipeline (`backend`, `docker`, `frontend`, `security`) blocking merges to `main`, paired with Render (`autoDeployTrigger: checksPass`) and Vercel's native GitHub integrations rather than duplicate custom deploy scripts.
+  - **Phase 5 Deferrals Kept Clean**: Cross-origin `AUTH_COOKIE_DOMAIN` wiring, `VITE_API_BASE_URL`, and Blob-backed frontend PDF/Excel downloads remain explicitly deferred to Phase 5.

@@ -9,7 +9,8 @@ Endpoints:
 
 import logging
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, status, Response
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
@@ -23,7 +24,7 @@ from backend.app.schemas.store_export import (
     StoreExportHistoryResponse,
 )
 from backend.app.services.store_excel_exporter import StoreExcelExporter
-from backend.app.services.storage import get_storage_service
+from backend.app.services.storage import StorageOperationError, get_storage_service
 
 logger = logging.getLogger("invoice_automation.store_export_api")
 router = APIRouter(prefix="/export/stores", tags=["Store Export"])
@@ -145,16 +146,19 @@ def download_store_export_batch(
 
     storage = get_storage_service()
     try:
-        content = storage.get_file(batch.file_path)
+        stream_iter, content_length = storage.open_stream(batch.file_path)
     except FileNotFoundError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Export file missing from storage")
+    except StorageOperationError:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Unable to retrieve export file from storage")
 
     safe_filename = batch.filename.replace('"', '\\"')
-    return Response(
-        content=content,
+    headers = {"Content-Disposition": f'attachment; filename="{safe_filename}"'}
+    if content_length is not None:
+        headers["Content-Length"] = str(content_length)
+
+    return StreamingResponse(
+        content=stream_iter,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={
-            "Content-Disposition": f'attachment; filename="{safe_filename}"',
-            "Content-Length": str(len(content)),
-        },
+        headers=headers,
     )

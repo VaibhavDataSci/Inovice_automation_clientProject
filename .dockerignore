@@ -1,0 +1,51 @@
+# Python virtualenvs & bytecode caches
+.venv/
+venv/
+ENV/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Frontend & Node (deployed separately on Vercel)
+frontend/
+node_modules/
+dist/
+
+# Git, CI & deployment configs (never baked into backend runtime image)
+.git/
+.github/
+.gitignore
+render.yaml
+docker-compose.yml
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Secrets & environment files (never baked into images)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local application runtime data, databases, uploads, exports, backups & sample PDFs
+data/
+backups/
+*.db
+*.sqlite
+*.sqlite3
+*.tar.gz
+reference/*.pdf
+
+# Test suite & docs not required in runtime backend image
+tests/
+docs/
+README.md
+AGENTS.md
+pytest.ini
