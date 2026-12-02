@@ -362,7 +362,10 @@ def validate_session(
 
 def revoke_session(db: Session, session: UserSession) -> None:
     """Invalidate a single session immediately."""
-    session.is_revoked = True
+    # Re-load onto the active db session in case `session` came from a separate auth dependency session.
+    db_session = db.query(UserSession).filter(UserSession.id == session.id).first()
+    target = db_session if db_session is not None else session
+    target.is_revoked = True
     db.commit()
 
 
@@ -497,6 +500,12 @@ def change_password(
     current_session_id: Optional[str] = None,
 ) -> User:
     """Change the signed-in user's password and revoke all other sessions."""
+    # Re-load onto the active db session in case `user` came from a separate auth dependency session.
+    db_user = db.query(User).filter(User.id == user.id).first()
+    if db_user is None:
+        raise ValidationAuthError("User account not found.")
+    user = db_user
+
     valid, _ = verify_password(current_password, user.password_hash)
     if not valid:
         raise InvalidCredentialsError("Current password is incorrect.")

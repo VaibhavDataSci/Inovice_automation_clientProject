@@ -75,6 +75,15 @@ The coding agent must update this file at the end of every work session. Do not 
 
 ## Session log
 
+### Auth Cross-Session Persistence Fix on Catalyst Data Store (2026-12-02)
+- **Root Cause**: `require_authenticated_session()` loaded `(User, UserSession)` in its own short-lived `CatalystDataStoreSession` and closed it; `POST /api/auth/change-password` and `POST /api/auth/logout` opened a separate `Depends(get_db)` session whose `_identity`/`_snapshots` did not contain the detached `User`/`UserSession` objects, so `db.commit()` skipped writing `password_hash`, `must_change_password`, `password_changed_at`, and `is_revoked` while returning `200 OK`.
+- **Fix (`backend/app/services/auth_service.py`, `tests/test_catalyst_persistence.py`)**: Re-loaded `User` inside `change_password()` and `UserSession` inside `revoke_session()` onto the active `db` session before mutating and committing, and added a multi-session `CatalystDataStoreSession` regression test.
+- **Verification**:
+  - `.venv/bin/pytest -q -k "not postgresql"` → `315 passed, 6 deselected` (19 warnings, `66.04s`).
+  - Redeployed `srijain-api` to Catalyst Development; verified live via temporary test user (`e2e-pw-check@srijainplywoods.in`): temp login (`200`, `must_change_password=true`) → `POST /api/auth/change-password` (`200`, `must_change_password=false`, verified persisted in Data Store) → `POST /api/auth/logout` (`200`, `/api/auth/me` returned `401`) → old password rejected (`401`) → new password login succeeded (`200`, `must_change_password=false`); deleted temporary test user cleanly.
+
+---
+
 ### Zoho Catalyst Migration Phase F — Live Development Deployment & End-to-End Verification (2026-12-02)
 
 #### Changes Delivered

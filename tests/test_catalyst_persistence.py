@@ -490,3 +490,104 @@ class TestCatalystDataStorePersistence:
             r_del = client.delete(f"/api/invoices/{inv_id}")
             assert r_del.status_code == 200
             assert client.get(f"/api/export/batches/{batch_id}/download").status_code == 200
+
+    def test_change_password_and_logout_persist_across_separate_datastore_sessions(self, monkeypatch):
+        """Regression test: change-password and logout must persist even when auth dep and route open separate sessions."""
+        from fastapi.testclient import TestClient
+        from backend.app import config as cfg_mod
+        from backend.app import database as db_mod
+        from backend.app import main as main_mod
+        from backend.app.api.dependencies import auth as auth_dep_mod
+        from backend.app.api.routes import auth as auth_route_mod
+        from backend.app.api.routes import health as health_mod
+        from backend.app.config import Settings
+        from backend.app.database import get_db
+        from backend.app.services.auth_service import clear_rate_limit_buckets, create_user
+
+        clear_rate_limit_buckets()
+        fake_app = _FakeCatalystApp()
+        stratus = CatalystStratusStorageService(
+            bucket_name="srijain-invoice-1083990000",
+            app_provider=lambda: fake_app,
+        )
+        cat_settings = Settings(
+            _env_file=None,
+            environment="production",
+            app_platform="catalyst",
+            db_backend="catalyst_datastore",
+            storage_backend="catalyst_stratus",
+            catalyst_stratus_bucket="srijain-invoice-1083990000",
+            auth_secret_key="0123456789abcdef0123456789abcdef",
+            cors_allowed_origins="https://srijain.onslate.in",
+            auth_cookie_secure=False,
+            auth_cookie_samesite="lax",
+            csrf_enabled=True,
+        )
+        for mod in (cfg_mod, main_mod, health_mod, auth_route_mod, auth_dep_mod, db_mod):
+            if hasattr(mod, "get_settings"):
+                monkeypatch.setattr(mod, "get_settings", lambda s=cat_settings: s)
+
+        seed_db = CatalystDataStoreSession(fake_app, storage_service=stratus)
+        create_user(
+            seed_db,
+            email="admin@srijain.in",
+            full_name="Admin",
+            password="TempPassword!123",
+            role="ADMIN",
+            must_change_password=True,
+        )
+        initial_hash = fake_app.db.tables["Users"][0]["password_hash"]
+
+        app = main_mod.create_app()
+
+        def _override_db():
+            sess = CatalystDataStoreSession(fake_app, storage_service=stratus)
+            try:
+                yield sess
+            finally:
+                sess.close()
+
+        app.dependency_overrides[get_db] = _override_db
+
+        with TestClient(app) as client:
+            r_login = client.post(
+                "/api/auth/login",
+                json={"email": "admin@srijain.in", "password": "TempPassword!123"},
+            )
+            assert r_login.status_code == 200
+            assert r_login.json()["user"]["must_change_password"] is True
+            csrf = r_login.json()["csrf_token"]
+
+            r_chg = client.post(
+                "/api/auth/change-password",
+                json={"current_password": "TempPassword!123", "new_password": "NewSecurePassword!456"},
+                headers={"X-CSRF-Token": csrf},
+            )
+            assert r_chg.status_code == 200
+            assert r_chg.json()["must_change_password"] is False
+
+            # Confirm Data Store row persisted new hash and cleared must_change_password
+            stored_user = fake_app.db.tables["Users"][0]
+            assert stored_user["password_hash"] != initial_hash
+            assert stored_user["must_change_password"] == "false"
+            assert stored_user["password_changed_at"]
+
+            # Logout must also persist session revocation across separate Data Store sessions
+            r_out = client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf})
+            assert r_out.status_code == 200
+            assert fake_app.db.tables["UserSessions"][0]["is_revoked"] == "true"
+            assert client.get("/api/auth/me").status_code == 401
+
+            # Old temp password fails; new password succeeds with must_change_password=False
+            r_old = client.post(
+                "/api/auth/login",
+                json={"email": "admin@srijain.in", "password": "TempPassword!123"},
+            )
+            assert r_old.status_code == 401
+
+            r_new = client.post(
+                "/api/auth/login",
+                json={"email": "admin@srijain.in", "password": "NewSecurePassword!456"},
+            )
+            assert r_new.status_code == 200
+            assert r_new.json()["user"]["must_change_password"] is False
