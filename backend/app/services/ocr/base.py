@@ -1,7 +1,7 @@
 """Abstract base class and data transfer objects for modular OCR providers."""
 
 from abc import ABC, abstractmethod
-from typing import Dict, List, Optional, Any
+from typing import Callable, Dict, List, Optional, Any
 from pydantic import BaseModel, Field
 
 
@@ -22,6 +22,7 @@ class ExtractedLineItem(BaseModel):
     gst_included_in_amount: bool = False
     gst_rate: Optional[float] = None
     gst_components: Dict[str, float] = Field(default_factory=dict)
+    gst_corroboration: str = "missing"  # explicit | mathematically_corroborated | missing | uncertain
     gst_evidence: Optional[str] = None
     purchase_price: Optional[float] = None  # GST-inclusive unit purchase price
     sale_price: Optional[float] = None      # Purchase Price * 1.20
@@ -78,6 +79,7 @@ class ExtractedPageData(BaseModel):
     metadata: Optional[ExtractedInvoiceMetadata] = None
     store: Optional[ExtractedStoreData] = None
     items: List[ExtractedLineItem] = Field(default_factory=list)
+    timings: Dict[str, float] = Field(default_factory=dict)
 
 
 class ExtractedDocumentResult(BaseModel):
@@ -88,13 +90,18 @@ class ExtractedDocumentResult(BaseModel):
     items: List[ExtractedLineItem] = Field(default_factory=list)
     pages: List[ExtractedPageData] = Field(default_factory=list)
     raw_ocr_summary: Dict[str, Any] = Field(default_factory=dict)
+    timings: Dict[str, Any] = Field(default_factory=dict)
 
 
 class OCRProvider(ABC):
     """Abstract OCR Provider interface for pluggable OCR engines."""
 
     @abstractmethod
-    def extract_document(self, pdf_bytes: bytes) -> ExtractedDocumentResult:
+    def extract_document(
+        self,
+        pdf_bytes: bytes,
+        heartbeat_cb: Optional[Callable[[], None]] = None,
+    ) -> ExtractedDocumentResult:
         """Process a PDF binary payload and extract structured invoice data."""
         pass
 

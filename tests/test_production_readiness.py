@@ -174,22 +174,16 @@ class TestProductionSecurityHardening:
 
         captured = {}
 
-        def _fake_str(img, timeout=None):
-            captured["str_timeout"] = timeout
-            return "Test Tax Invoice"
-
         def _fake_data(img, output_type=None, timeout=None):
             captured["data_timeout"] = timeout
-            return {"conf": ["95"]}
+            return {"conf": ["95"], "text": ["Test"], "block_num": [1], "par_num": [1], "line_num": [1]}
 
-        monkeypatch.setattr(tp.pytesseract, "image_to_string", _fake_str)
         monkeypatch.setattr(tp.pytesseract, "image_to_data", _fake_data)
         monkeypatch.setattr(tp, "get_settings", lambda: SimpleNamespace(ocr_page_timeout_seconds=17, ocr_max_concurrency=2))
 
         provider = tp.TesseractOCRProvider(dpi=72)
         res = provider.extract_document(pdf_bytes)
         assert len(res.pages) == 1
-        assert captured["str_timeout"] == 17
         assert captured["data_timeout"] == 17
 
 

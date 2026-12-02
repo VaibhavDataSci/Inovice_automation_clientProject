@@ -50,15 +50,15 @@ if IS_SQLITE:
 Base = declarative_base()
 
 
-def open_db_session(request: Optional[Any] = None) -> Any:
+def open_db_session(request: Optional[Any] = None, catalyst_app: Optional[Any] = None) -> Any:
     """Open a persistence session for either Catalyst Data Store or local SQLite."""
     cfg = get_settings()
     if cfg.effective_db_backend == "catalyst_datastore":
         from backend.app.services.catalyst_context import get_active_catalyst_app
         from backend.app.services.catalyst_datastore import CatalystDataStoreSession
 
-        catalyst_app = get_active_catalyst_app(request)
-        return CatalystDataStoreSession(catalyst_app)
+        app_instance = catalyst_app if catalyst_app is not None else get_active_catalyst_app(request)
+        return CatalystDataStoreSession(app_instance)
 
     if SessionLocal is None:
         raise RuntimeError("Local SQLite SessionLocal is unavailable in Catalyst-only mode.")

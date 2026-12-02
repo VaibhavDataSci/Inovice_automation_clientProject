@@ -1,7 +1,9 @@
 """Invoice extraction service coordinating OCR and database persistence."""
 
+import inspect
 import logging
-from typing import Optional
+import time
+from typing import Callable, Optional
 from backend.app.orm_compat import Session
 from fastapi import HTTPException
 
@@ -28,8 +30,10 @@ class ExtractionService:
         invoice_id: str,
         db: Session,
         storage: StorageService,
+        heartbeat_cb: Optional[Callable[[], None]] = None,
     ) -> ExtractionSummaryResponse:
         """Run OCR extraction pipeline on an invoice, replacing any previous rows idempotently."""
+        t_pipeline0 = time.perf_counter()
         invoice = db.query(Invoice).filter(Invoice.id == invoice_id).first()
         if not invoice:
             raise HTTPException(status_code=404, detail="Invoice not found")
@@ -41,12 +45,24 @@ class ExtractionService:
 
         try:
             # 1. Retrieve PDF bytes from storage abstraction
+            t_dl0 = time.perf_counter()
             pdf_bytes = storage.get_file(invoice.file_path)
+            stratus_download_ms = (time.perf_counter() - t_dl0) * 1000.0
+            if heartbeat_cb is not None:
+                try:
+                    heartbeat_cb()
+                except Exception:
+                    pass
 
             # 2. Execute OCR before replacing persisted rows so failed retries are non-destructive.
-            result = self.ocr_provider.extract_document(pdf_bytes)
+            extract_sig = inspect.signature(self.ocr_provider.extract_document)
+            if "heartbeat_cb" in extract_sig.parameters:
+                result = self.ocr_provider.extract_document(pdf_bytes, heartbeat_cb=heartbeat_cb)
+            else:
+                result = self.ocr_provider.extract_document(pdf_bytes)
 
             # Keep reviewer GST and manual price corrections when replacing rows on a successful retry.
+            t_row_prep0 = time.perf_counter()
             previous_rows = (
                 db.query(ProductRow)
                 .filter(ProductRow.invoice_id == invoice.id)
@@ -104,6 +120,7 @@ class ExtractionService:
                         "hsn_sac": item.hsn_sac,
                         "gst_rate": item.gst_rate,
                         "gst_components": item.gst_components,
+                        "corroboration": getattr(item, "gst_corroboration", "missing"),
                         "evidence": item.gst_evidence,
                     }
                     for item in result.items
@@ -216,21 +233,49 @@ class ExtractionService:
                 db.add(row)
                 persisted_rows.append(row)
 
+            product_row_creation_ms = (time.perf_counter() - t_row_prep0) * 1000.0
+            ocr_timings = dict(getattr(result, "timings", None) or {})
+            timings_payload = {
+                "stratus_download_ms": round(stratus_download_ms, 2),
+                "pdf_inspection_ms": round(float(ocr_timings.get("pdf_inspection_ms", 0.0)), 2),
+                "page_rendering_ms": round(float(ocr_timings.get("page_rendering_ms", 0.0)), 2),
+                "image_preprocessing_ms": round(float(ocr_timings.get("image_preprocessing_ms", 0.0)), 2),
+                "tesseract_ocr_ms": round(float(ocr_timings.get("tesseract_ocr_ms", 0.0)), 2),
+                "text_parsing_ms": round(float(ocr_timings.get("text_parsing_ms", 0.0)), 2),
+                "gst_extraction_ms": round(float(ocr_timings.get("gst_extraction_ms", 0.0)), 2),
+                "product_row_creation_ms": round(product_row_creation_ms, 2),
+                "supplier_extraction_ms": round(float(ocr_timings.get("supplier_extraction_ms", 0.0)), 2),
+                "datastore_persistence_ms": 0.0,
+                "per_page_ocr": ocr_timings.get("per_page_ocr", []),
+            }
+            invoice.raw_ocr_data = {
+                **(invoice.raw_ocr_data or {}),
+                "timings": timings_payload,
+            }
+
             invoice.processing_status = "extracted"
+            t_db_prod0 = time.perf_counter()
             db.commit()
             db.refresh(invoice)
+            datastore_persistence_ms = (time.perf_counter() - t_db_prod0) * 1000.0
 
             # --- Track 2: Persist store/supplier records ---
             # Runs AFTER product rows are committed; failure is isolated.
             store_extraction_error: str | None = None
             stores_upserted = 0
             try:
+                t_db_store0 = time.perf_counter()
                 store_repo = StoreRepository(db)
                 for store_data in result.stores:
                     if store_data.full_name or store_data.gstin:
                         store_repo.upsert_from_extraction(store_data, invoice.id)
                         stores_upserted += 1
                 db.commit()
+                store_persist_ms = (time.perf_counter() - t_db_store0) * 1000.0
+                timings_payload["supplier_extraction_ms"] = round(
+                    timings_payload["supplier_extraction_ms"], 2
+                )
+                datastore_persistence_ms += store_persist_ms
                 logger.info(
                     "Store extraction: upserted %d store(s) for invoice %s",
                     stores_upserted,
@@ -245,6 +290,25 @@ class ExtractionService:
                     invoice_id,
                     type(store_exc).__name__,
                 )
+
+            timings_payload["datastore_persistence_ms"] = round(datastore_persistence_ms, 2)
+            timings_payload["total_pipeline_ms"] = round(
+                (time.perf_counter() - t_pipeline0) * 1000.0, 2
+            )
+            logger.info(
+                "OCR timings invoice=%s pages=%d rows=%d stores=%d dl=%.1fms render=%.1fms ocr=%.1fms parse=%.1fms gst=%.1fms db=%.1fms total=%.1fms",
+                invoice_id,
+                len(result.pages),
+                len(persisted_rows),
+                stores_upserted,
+                timings_payload["stratus_download_ms"],
+                timings_payload["page_rendering_ms"],
+                timings_payload["tesseract_ocr_ms"],
+                timings_payload["text_parsing_ms"],
+                timings_payload["gst_extraction_ms"],
+                timings_payload["datastore_persistence_ms"],
+                timings_payload["total_pipeline_ms"],
+            )
 
             # Build response
             return ExtractionSummaryResponse(

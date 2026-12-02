@@ -18,6 +18,9 @@ from backend.app.services.extraction_service import ExtractionService
 from backend.app.services.ocr_job_service import (
     enqueue_ocr_job,
     execute_ocr_job_idempotently,
+    is_invoice_ocr_active_in_process,
+    is_ocr_job_stale,
+    recover_stale_ocr_jobs,
 )
 from backend.app.schemas.invoice import (
     InvoiceResponse,
@@ -395,17 +398,55 @@ def extract_invoice_data(
     response_model=AsyncExtractionStatusResponse,
     summary="Get asynchronous OCR extraction job status for an invoice",
 )
-def get_extract_status(invoice_id: str, db: Session = Depends(get_db)):
+def get_extract_status(
+    invoice_id: str,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    if hasattr(db, "expire_all"):
+        db.expire_all()
     invoice = db.query(Invoice).filter_by(id=invoice_id).first()
     if not invoice:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
 
+    settings = get_settings()
     latest_job = (
         db.query(OcrJob)
         .filter(OcrJob.invoice_id == invoice_id)
         .order_by(OcrJob.created_at.desc())
         .first()
     )
+    if (
+        latest_job is not None
+        and not is_invoice_ocr_active_in_process(invoice_id)
+        and is_ocr_job_stale(latest_job, settings=settings)
+    ):
+        catalyst_app = None
+        if settings.catalyst_ocr_jobpool_id and settings.catalyst_ocr_appsail_target_id:
+            try:
+                from backend.app.services.catalyst_context import get_active_catalyst_app
+
+                catalyst_app = get_active_catalyst_app(request)
+            except Exception:
+                catalyst_app = None
+        recover_stale_ocr_jobs(
+            db,
+            settings=settings,
+            catalyst_app=catalyst_app,
+            background_runner=(
+                (lambda inv_id, job_id: background_tasks.add_task(_run_local_background_ocr, inv_id, job_id))
+                if catalyst_app is None
+                else None
+            ),
+        )
+        invoice = db.query(Invoice).filter_by(id=invoice_id).first() or invoice
+        latest_job = (
+            db.query(OcrJob)
+            .filter(OcrJob.invoice_id == invoice_id)
+            .order_by(OcrJob.created_at.desc())
+            .first()
+        )
     return AsyncExtractionStatusResponse(
         invoice_id=invoice.id,
         processing_status=invoice.processing_status,

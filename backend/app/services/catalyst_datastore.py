@@ -677,6 +677,7 @@ class CatalystDataStoreSession:
         self._new: List[Any] = []
         self._deleted: List[Any] = []
         self._rowid_cache: Dict[Tuple[str, str], str] = {}
+        self._pending_hydrate_tables: set[str] = set()
 
     def _table(self, table_name: str) -> Any:
         return self._app.datastore().table(table_name)
@@ -720,11 +721,13 @@ class CatalystDataStoreSession:
             self._deleted.append(obj)
 
     def flush(self) -> None:
-        self._apply_changes()
+        self._pending_hydrate_tables.update(self._apply_changes())
 
     def commit(self) -> None:
-        self._apply_changes()
-        self._hydrate_loaded_relationships()
+        self._pending_hydrate_tables.update(self._apply_changes())
+        touched = set(self._pending_hydrate_tables)
+        self._pending_hydrate_tables.clear()
+        self._hydrate_loaded_relationships(touched_tables=touched)
 
     def rollback(self) -> None:
         for obj in list(self._new):
@@ -1095,16 +1098,42 @@ class CatalystDataStoreSession:
         elif name == "StoreExportBatch":
             self._hydrate_store_export_items([obj])
 
-    def _hydrate_loaded_relationships(self) -> None:
-        stores = [o for (mcls, _), o in self._identity.items() if mcls.__name__ == "Store"]
-        if stores:
-            self._hydrate_store_links(stores)
-        batches = [o for (mcls, _), o in self._identity.items() if mcls.__name__ == "StoreExportBatch"]
-        if batches:
-            self._hydrate_store_export_items(batches)
+    def _hydrate_loaded_relationships(
+        self,
+        *,
+        touched_tables: Optional[set[str]] = None,
+    ) -> None:
+        if touched_tables is None or bool(touched_tables & {"Stores", "StoreInvoiceLinks", "Invoices"}):
+            stores = [o for (mcls, _), o in self._identity.items() if mcls.__name__ == "Store"]
+            if stores:
+                self._hydrate_store_links(stores)
+        if touched_tables is None or bool(touched_tables & {"StoreExportBatches", "StoreExportItems"}):
+            batches = [o for (mcls, _), o in self._identity.items() if mcls.__name__ == "StoreExportBatch"]
+            if batches:
+                self._hydrate_store_export_items(batches)
 
-    def _apply_changes(self) -> None:
-        # 1. Insert new objects in dependency order (parents before children)
+    def _finalize_inserted_object(
+        self,
+        obj: Any,
+        spec: TableSpec,
+        inserted: Any,
+    ) -> None:
+        rowid = inserted.get("ROWID") if isinstance(inserted, dict) else None
+        pk_val = getattr(obj, spec.pk_attr, None)
+        if rowid is not None:
+            setattr(obj, "_catalyst_rowid", str(rowid))
+            if pk_val is not None:
+                self._rowid_cache[(spec.table_name, str(pk_val))] = str(rowid)
+        if pk_val is not None:
+            self._identity[(type(obj), str(pk_val))] = obj
+        self._snapshots[id(obj)] = self._snapshot_obj(obj)
+
+    def _apply_changes(self) -> set[str]:
+        from itertools import groupby
+
+        touched_tables: set[str] = set()
+        # 1. Insert new objects in dependency order (parents before children),
+        # batching homogeneous table inserts via Data Store insert_rows().
         table_order = {
             "Users": 1,
             "Invoices": 1,
@@ -1121,27 +1150,57 @@ class CatalystDataStoreSession:
         }
         ordered_new = sorted(
             self._new,
-            key=lambda o: table_order.get(self._registry[type(o)].table_name, 9),
+            key=lambda o: (
+                table_order.get(self._registry[type(o)].table_name, 9),
+                self._registry[type(o)].table_name,
+            ),
         )
-        for obj in ordered_new:
-            spec = self._registry[type(obj)]
-            self._ensure_defaults(obj)
-            payload = self._serialize_row(obj, include_fks=True)
-            try:
-                inserted = self._table(spec.table_name).insert_row(payload)
-            except Exception as exc:
-                if _is_unique_violation_error(exc):
-                    raise IntegrityError(str(exc)) from exc
-                raise
-            rowid = inserted.get("ROWID") if isinstance(inserted, dict) else None
-            pk_val = getattr(obj, spec.pk_attr, None)
-            if rowid is not None:
-                setattr(obj, "_catalyst_rowid", str(rowid))
-                if pk_val is not None:
-                    self._rowid_cache[(spec.table_name, str(pk_val))] = str(rowid)
-            if pk_val is not None:
-                self._identity[(type(obj), str(pk_val))] = obj
-            self._snapshots[id(obj)] = self._snapshot_obj(obj)
+        bulk_batch_size = 100
+        for (_, table_name), group_iter in groupby(
+            ordered_new,
+            key=lambda o: (
+                table_order.get(self._registry[type(o)].table_name, 9),
+                self._registry[type(o)].table_name,
+            ),
+        ):
+            group_objs = list(group_iter)
+            touched_tables.add(table_name)
+            prepared: List[Tuple[Any, TableSpec, Dict[str, Any]]] = []
+            for obj in group_objs:
+                spec = self._registry[type(obj)]
+                self._ensure_defaults(obj)
+                payload = self._serialize_row(obj, include_fks=True)
+                prepared.append((obj, spec, payload))
+
+            table = self._table(table_name)
+            bulk_fn = getattr(table, "insert_rows", None)
+            if len(prepared) > 1 and callable(bulk_fn):
+                for start in range(0, len(prepared), bulk_batch_size):
+                    chunk = prepared[start : start + bulk_batch_size]
+                    chunk_payloads = [item[2] for item in chunk]
+                    try:
+                        inserted_rows = bulk_fn(chunk_payloads)
+                    except Exception as exc:
+                        if _is_unique_violation_error(exc):
+                            raise IntegrityError(str(exc)) from exc
+                        raise
+                    if isinstance(inserted_rows, dict) and isinstance(inserted_rows.get("data"), list):
+                        inserted_rows = inserted_rows["data"]
+                    if not isinstance(inserted_rows, list) or len(inserted_rows) != len(chunk):
+                        raise RuntimeError(
+                            f"Unexpected Data Store insert_rows response for table {table_name}"
+                        )
+                    for (obj, spec, _), inserted in zip(chunk, inserted_rows):
+                        self._finalize_inserted_object(obj, spec, inserted)
+            else:
+                for obj, spec, payload in prepared:
+                    try:
+                        inserted = table.insert_row(payload)
+                    except Exception as exc:
+                        if _is_unique_violation_error(exc):
+                            raise IntegrityError(str(exc)) from exc
+                        raise
+                    self._finalize_inserted_object(obj, spec, inserted)
         self._new.clear()
 
         # 2. Update dirty tracked objects
@@ -1156,6 +1215,7 @@ class CatalystDataStoreSession:
             curr = self._snapshot_obj(obj)
             if prev == curr:
                 continue
+            touched_tables.add(spec.table_name)
             if spec.has_updated_at and curr.get("updated_at") == prev.get("updated_at"):
                 obj.updated_at = _utcnow()
             rowid = getattr(obj, "_catalyst_rowid", None)
@@ -1184,6 +1244,7 @@ class CatalystDataStoreSession:
         )
         for obj in ordered_deleted:
             spec = self._registry[type(obj)]
+            touched_tables.add(spec.table_name)
             pk_val = getattr(obj, spec.pk_attr, None)
             rowid = getattr(obj, "_catalyst_rowid", None)
             if not rowid and pk_val is not None:
@@ -1201,3 +1262,4 @@ class CatalystDataStoreSession:
                 self._rowid_cache.pop((spec.table_name, str(pk_val)), None)
             self._snapshots.pop(id(obj), None)
         self._deleted.clear()
+        return touched_tables

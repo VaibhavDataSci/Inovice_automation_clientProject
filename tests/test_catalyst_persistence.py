@@ -80,6 +80,9 @@ class _FakeDataStoreTable:
     def insert_row(self, row: Dict[str, Any]) -> Dict[str, Any]:
         return self.db.insert_row(self.table_name, row)
 
+    def insert_rows(self, row_list: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        return self.db.insert_rows(self.table_name, row_list)
+
     def update_row(self, row: Dict[str, Any]) -> Dict[str, Any]:
         return self.db.update_row(self.table_name, row)
 
@@ -156,6 +159,20 @@ class _FakeCatalystDB:
                 stored[bcol] = "true" if str(stored[bcol]).lower() in {"true", "1"} else "false"
         self.tables[table_name].append(stored)
         return dict(stored)
+
+    def insert_rows(self, table_name: str, row_list: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        if not row_list:
+            raise ValueError("row_list must be non-empty")
+        unique_cols = self.UNIQUE_COLS.get(table_name, ())
+        seen_batch: Dict[str, set[Any]] = {c: set() for c in unique_cols}
+        for row in row_list:
+            for ucol in unique_cols:
+                val = row.get(ucol)
+                if val is not None:
+                    if val in seen_batch[ucol] or any(r.get(ucol) == val for r in self.tables[table_name]):
+                        raise _CatalystAPIError("DUPLICATE_ENTRY", f"Duplicate value for {ucol}", http_status_code=409)
+                    seen_batch[ucol].add(val)
+        return [self.insert_row(table_name, row) for row in row_list]
 
     def update_row(self, table_name: str, row: Dict[str, Any]) -> Dict[str, Any]:
         rid = str(row["ROWID"])

@@ -141,9 +141,12 @@ class Settings(BaseSettings):
         ),
     )
 
-    # OCR reliability controls
+    # OCR reliability & durable async lease controls
     ocr_page_timeout_seconds: int = 30
     ocr_max_concurrency: int = 2
+    ocr_callback_wait_seconds: float = 20.0
+    ocr_job_stale_seconds: int = 120
+    ocr_job_max_attempts: int = 3
 
     # Legacy optional S3/R2 fields kept only for offline migration utility scripts
     r2_account_id: Optional[str] = None
