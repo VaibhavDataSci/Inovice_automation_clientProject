@@ -1,76 +1,83 @@
-import os
+"""Database & persistence factory supporting local SQLite (dev/tests) and Zoho Catalyst Data Store."""
+from __future__ import annotations
+
 from pathlib import Path
-from typing import Generator
-from sqlalchemy import create_engine, inspect, text, event
-from sqlalchemy.orm import declarative_base, sessionmaker, Session
+from typing import Any, Generator, Optional
+
+from fastapi import Request
+
 from backend.app.config import get_settings, validate_production_database_url
+from backend.app.orm_compat import Session, USE_SQLALCHEMY, declarative_base, text
 
 settings = get_settings()
 
 
 def normalize_database_url(raw_url: str) -> str:
-    """Normalize Render/Heroku-style postgres URLs to SQLAlchemy's psycopg v3 driver."""
-    url = (raw_url or "").strip()
-    if url.startswith("postgres://"):
-        return "postgresql+psycopg://" + url[len("postgres://"):]
-    if url.startswith("postgresql://"):
-        return "postgresql+psycopg://" + url[len("postgresql://"):]
-    return url
+    """Normalize local database URLs."""
+    return (raw_url or "").strip()
 
 
 validate_production_database_url(settings)
+DB_BACKEND = settings.effective_db_backend
 DATABASE_URL = normalize_database_url(settings.database_url)
-IS_SQLITE = DATABASE_URL.startswith("sqlite")
+IS_SQLITE = DB_BACKEND == "sqlite" and USE_SQLALCHEMY
 
-# Prepare directory if SQLite database path is used
+engine: Optional[Any] = None
+SessionLocal: Optional[Any] = None
+
 if IS_SQLITE:
+    from sqlalchemy import create_engine, event, inspect
+    from sqlalchemy.orm import sessionmaker
+
     db_path = DATABASE_URL.replace("sqlite:///", "")
-    if db_path != ":memory:":
-        parent_dir = Path(db_path).parent
-        parent_dir.mkdir(parents=True, exist_ok=True)
+    if db_path and db_path != ":memory:":
+        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     engine = create_engine(
         DATABASE_URL,
         connect_args={"check_same_thread": False},
         echo=False,
     )
-else:
-    # PostgreSQL (Render / local PostgreSQL)
-    engine = create_engine(
-        DATABASE_URL,
-        pool_pre_ping=True,
-        pool_size=5,
-        max_overflow=10,
-        pool_recycle=1800,
-        echo=False,
-    )
 
-
-@event.listens_for(engine, "connect")
-def set_sqlite_pragma(dbapi_connection, connection_record):
-    """Enforce foreign key constraints on SQLite connections."""
-    if IS_SQLITE:
+    @event.listens_for(engine, "connect")
+    def set_sqlite_pragma(dbapi_connection, connection_record):
+        """Enforce foreign key constraints on SQLite connections."""
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()
 
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
 
-def migrate_store_country_defaults(bind) -> None:
-    """Add country provenance and default legacy blank store countries safely."""
+def open_db_session(request: Optional[Any] = None) -> Any:
+    """Open a persistence session for either Catalyst Data Store or local SQLite."""
+    cfg = get_settings()
+    if cfg.effective_db_backend == "catalyst_datastore":
+        from backend.app.services.catalyst_context import get_active_catalyst_app
+        from backend.app.services.catalyst_datastore import CatalystDataStoreSession
+
+        catalyst_app = get_active_catalyst_app(request)
+        return CatalystDataStoreSession(catalyst_app)
+
+    if SessionLocal is None:
+        raise RuntimeError("Local SQLite SessionLocal is unavailable in Catalyst-only mode.")
+    return SessionLocal()
+
+
+def migrate_store_country_defaults(bind: Any) -> None:
+    """Add country provenance and default legacy blank store countries safely (SQLite only)."""
+    if bind is None or not IS_SQLITE:
+        return
+    from sqlalchemy import inspect
+
     with bind.begin() as connection:
         tables = set(inspect(connection).get_table_names())
         if "stores" not in tables:
             return
-        columns = {
-            column["name"] for column in inspect(connection).get_columns("stores")
-        }
+        columns = {column["name"] for column in inspect(connection).get_columns("stores")}
         if "country_source" not in columns:
-            connection.execute(
-                text("ALTER TABLE stores ADD COLUMN country_source VARCHAR(20)")
-            )
+            connection.execute(text("ALTER TABLE stores ADD COLUMN country_source VARCHAR(20)"))
 
         connection.execute(
             text(
@@ -83,15 +90,17 @@ def migrate_store_country_defaults(bind) -> None:
         )
 
 
-def migrate_product_pricing_columns(bind) -> None:
-    """Add GST-inclusive pricing & provenance columns to product_rows idempotently."""
+def migrate_product_pricing_columns(bind: Any) -> None:
+    """Add GST-inclusive pricing & provenance columns to product_rows idempotently (SQLite only)."""
+    if bind is None or not IS_SQLITE:
+        return
+    from sqlalchemy import inspect
+
     with bind.begin() as connection:
         tables = set(inspect(connection).get_table_names())
         if "product_rows" not in tables:
             return
-        columns = {
-            column["name"] for column in inspect(connection).get_columns("product_rows")
-        }
+        columns = {column["name"] for column in inspect(connection).get_columns("product_rows")}
         alters = [
             ("raw_net_amount", "ALTER TABLE product_rows ADD COLUMN raw_net_amount FLOAT"),
             ("tax_treatment", "ALTER TABLE product_rows ADD COLUMN tax_treatment VARCHAR(40)"),
@@ -108,23 +117,18 @@ def migrate_product_pricing_columns(bind) -> None:
     backfill_legacy_product_pricing(bind)
 
 
-def backfill_legacy_product_pricing(bind) -> int:
-    """Idempotently populate GST-inclusive Purchase Price & +20% Sale Price for unmigrated rows.
-
-    Processes only non-approved product rows whose pricing_breakdown is NULL (legacy rows created
-    before GST-inclusive pricing & provenance columns existed). Preserves explicit manual overrides.
-    """
+def backfill_legacy_product_pricing(bind: Any) -> int:
+    """Idempotently populate GST-inclusive Purchase Price & +20% Sale Price for unmigrated rows."""
+    if bind is None or not IS_SQLITE:
+        return 0
+    from sqlalchemy.orm import Session as SASession
     from backend.app.models.product_row import ProductRow
     from backend.app.services.pricing_service import calculate_sale_price, compute_line_pricing
     from backend.app.services.validation_service import validate_product_row
 
-    session = Session(bind=bind)
+    session = SASession(bind=bind)
     try:
-        rows = (
-            session.query(ProductRow)
-            .filter(ProductRow.is_approved.is_(False))
-            .all()
-        )
+        rows = session.query(ProductRow).filter(ProductRow.is_approved.is_(False)).all()
         rows = [row for row in rows if row.pricing_breakdown is None]
         if not rows:
             return 0
@@ -149,7 +153,6 @@ def backfill_legacy_product_pricing(bind) -> int:
                 row.purchase_price = pricing.purchase_price
                 row.purchase_price_source = pricing.purchase_price_source
 
-            # Populate Sale Price if missing or auto-calculated; preserve operator-entered sale_price
             if row.sale_price is None or (not row.is_manually_edited and row.sale_price_source != "manual"):
                 if row.purchase_price is not None and row.purchase_price >= 0:
                     row.sale_price = calculate_sale_price(row.purchase_price)
@@ -189,18 +192,18 @@ def backfill_legacy_product_pricing(bind) -> int:
         session.close()
 
 
-def cleanup_store_invoice_links(bind) -> None:
-    """Remove orphan store_invoice_links and clean up/archive stores with 0 active links."""
+def cleanup_store_invoice_links(bind: Any) -> None:
+    """Remove orphan store_invoice_links and clean up/archive stores with 0 active links (SQLite only)."""
+    if bind is None or not IS_SQLITE:
+        return
+    from sqlalchemy import inspect
+
     with bind.begin() as connection:
         tables = set(inspect(connection).get_table_names())
         if "stores" in tables:
-            columns = {
-                column["name"] for column in inspect(connection).get_columns("stores")
-            }
+            columns = {column["name"] for column in inspect(connection).get_columns("stores")}
             if "is_active" not in columns:
-                connection.execute(
-                    text("ALTER TABLE stores ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT TRUE")
-                )
+                connection.execute(text("ALTER TABLE stores ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT TRUE"))
             if "mobile_source" not in columns:
                 connection.execute(
                     text("ALTER TABLE stores ADD COLUMN mobile_source VARCHAR(30) NOT NULL DEFAULT 'none'")
@@ -228,10 +231,8 @@ def cleanup_store_invoice_links(bind) -> None:
                     """
                 )
             )
-
             if "stores" in tables:
                 if "store_export_items" in tables:
-                    # Archive active stores with 0 remaining links that have export history
                     connection.execute(
                         text(
                             """
@@ -243,7 +244,6 @@ def cleanup_store_invoice_links(bind) -> None:
                             """
                         )
                     )
-                    # Hard-delete active stores with 0 remaining links and no export history
                     connection.execute(
                         text(
                             """
@@ -266,16 +266,16 @@ def cleanup_store_invoice_links(bind) -> None:
                     )
 
 
-def backfill_missing_synthetic_mobiles(bind) -> int:
-    """If synthetic mobile range is configured, allocate placeholders for active stores missing mobile numbers.
-
-    Returns the count of stores backfilled.
-    """
-    from backend.app.services.synthetic_mobile import (
-        validate_synthetic_mobile_config,
-        allocate_synthetic_mobile_for_store,
-    )
+def backfill_missing_synthetic_mobiles(bind: Any) -> int:
+    """If synthetic mobile range is configured, allocate placeholders for active stores missing mobile numbers."""
+    if bind is None or not IS_SQLITE:
+        return 0
+    from sqlalchemy.orm import Session as SASession
     from backend.app.models.store import Store
+    from backend.app.services.synthetic_mobile import (
+        allocate_synthetic_mobile_for_store,
+        validate_synthetic_mobile_config,
+    )
 
     try:
         cfg = validate_synthetic_mobile_config()
@@ -285,7 +285,7 @@ def backfill_missing_synthetic_mobiles(bind) -> int:
     if cfg is None:
         return 0
 
-    session = Session(bind=bind)
+    session = SASession(bind=bind)
     try:
         stores = (
             session.query(Store)
@@ -304,36 +304,29 @@ def backfill_missing_synthetic_mobiles(bind) -> int:
             allocate_synthetic_mobile_for_store(session, s)
             count += 1
         session.commit()
-        import logging
-        logging.getLogger("invoice_automation").info(
-            "Backfilled synthetic mobile numbers for %d active store(s)", count
-        )
         return count
-    except Exception as e:
+    except Exception:
         session.rollback()
-        import logging
-        logging.getLogger("invoice_automation").warning(
-            "Could not backfill synthetic mobile numbers on startup: %s", e
-        )
         return 0
     finally:
         session.close()
 
 
-def migrate_auth_schema(bind) -> None:
-    """Create or migrate authentication tables and columns idempotently without touching business data."""
-    import backend.app.models.auth  # noqa: F401 - register auth tables on Base.metadata
+def migrate_auth_schema(bind: Any) -> None:
+    """Create or migrate authentication tables idempotently (SQLite only)."""
+    if bind is None or not IS_SQLITE:
+        return
+    import backend.app.models.auth  # noqa: F401
+    from sqlalchemy import inspect
 
-    dialect_name = getattr(getattr(bind, "dialect", None), "name", "sqlite")
-    if dialect_name == "sqlite":
-        Base.metadata.create_all(
-            bind=bind,
-            tables=[
-                Base.metadata.tables["users"],
-                Base.metadata.tables["user_sessions"],
-                Base.metadata.tables["password_reset_tokens"],
-            ],
-        )
+    Base.metadata.create_all(
+        bind=bind,
+        tables=[
+            Base.metadata.tables["users"],
+            Base.metadata.tables["user_sessions"],
+            Base.metadata.tables["password_reset_tokens"],
+        ],
+    )
 
     with bind.begin() as connection:
         inspector = inspect(connection)
@@ -352,11 +345,10 @@ def migrate_auth_schema(bind) -> None:
                     connection.execute(text(ddl))
 
 
-def get_db() -> Generator[Session, None, None]:
-    """Dependency that provides an active database session and ensures it closes cleanly."""
-    db = SessionLocal()
+def get_db(request: Request = None) -> Generator[Session, None, None]:
+    """Dependency providing an active database session for Catalyst Data Store or SQLite."""
+    db = open_db_session(request=request)
     try:
         yield db
     finally:
         db.close()
-

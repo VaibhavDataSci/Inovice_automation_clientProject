@@ -1,20 +1,24 @@
 import uuid
 import logging
-from typing import List, Optional
+from typing import List, Optional, Union
 from pathlib import Path
-from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException, status, Query, Response
-from fastapi.responses import StreamingResponse
-from sqlalchemy.orm import Session
-from sqlalchemy import func
+from fastapi import APIRouter, BackgroundTasks, Depends, UploadFile, File, Form, HTTPException, status, Query, Request, Response
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from backend.app.config import get_settings
-from backend.app.database import get_db
+from backend.app.database import get_db, open_db_session
 from backend.app.models.invoice import Invoice
+from backend.app.models.ocr_job import OcrJob
 from backend.app.models.product_row import ProductRow
 from backend.app.models.store import StoreInvoiceLink
+from backend.app.orm_compat import Session, func
 from backend.app.services.storage import StorageOperationError, get_storage_service
 from backend.app.services.pdf_validator import validate_pdf_content, PDFValidationError
 from backend.app.services.extraction_service import ExtractionService
+from backend.app.services.ocr_job_service import (
+    enqueue_ocr_job,
+    execute_ocr_job_idempotently,
+)
 from backend.app.schemas.invoice import (
     InvoiceResponse,
     InvoiceListResponse,
@@ -22,6 +26,7 @@ from backend.app.schemas.invoice import (
     UploadBatchResponse,
     InvoiceStatusUpdate,
 )
+from backend.app.schemas.ocr_job import AsyncExtractionStatusResponse, OcrJobResponse
 from backend.app.schemas.product_row import (
     ProductRowResponse,
     ProductRowListResponse,
@@ -307,17 +312,107 @@ def delete_invoice(invoice_id: str, db: Session = Depends(get_db)):
     return {"deleted": True, "id": invoice_id}
 
 
-@router.post("/{invoice_id}/extract", response_model=ExtractionSummaryResponse, summary="Run OCR extraction on an invoice")
-def extract_invoice_data(invoice_id: str, db: Session = Depends(get_db)):
-    """Executes the open-source OCR and extraction pipeline for an invoice.
-    - Idempotently removes any previous extracted rows for this invoice.
-    - Runs Tesseract 5.5.4 OCR and layout parser.
-    - Persists line items into ProductRow records.
-    - Updates invoice metadata, status to 'extracted', and recalculates totals.
+def _run_local_background_ocr(invoice_id: str, ocr_job_id: str) -> None:
+    """Fallback in-process background worker when Catalyst Job Pool IDs are not configured."""
+    db = open_db_session()
+    try:
+        storage = get_storage_service()
+        execute_ocr_job_idempotently(
+            db,
+            storage=storage,
+            invoice_id=invoice_id,
+            ocr_job_id=ocr_job_id,
+        )
+    except Exception as exc:
+        logger.error("Background OCR job failed for invoice %s: %s", invoice_id, type(exc).__name__)
+    finally:
+        db.close()
+
+
+@router.post(
+    "/{invoice_id}/extract",
+    response_model=Union[ExtractionSummaryResponse, AsyncExtractionStatusResponse],
+    summary="Run OCR extraction on an invoice (sync or async Catalyst Job)",
+)
+def extract_invoice_data(
+    invoice_id: str,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    async_mode: Optional[bool] = Query(None, alias="async"),
+    db: Session = Depends(get_db),
+):
+    """Executes the open-source Tesseract OCR and extraction pipeline for an invoice.
+
+    - In async mode (CATALYST_OCR_ASYNC_ENABLED=true or ?async=true), enqueues an
+      idempotent Catalyst Job Scheduling job and returns HTTP 202 with job status.
+    - In sync mode, executes synchronously and returns ExtractionSummaryResponse.
     """
-    storage = get_storage_service()
-    service = ExtractionService()
-    return service.extract_invoice(invoice_id=invoice_id, db=db, storage=storage)
+    settings = get_settings()
+    use_async = settings.catalyst_ocr_async_enabled if async_mode is None else async_mode
+
+    if not use_async:
+        storage = get_storage_service()
+        service = ExtractionService()
+        return service.extract_invoice(invoice_id=invoice_id, db=db, storage=storage)
+
+    invoice = db.query(Invoice).filter_by(id=invoice_id).first()
+    if not invoice:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
+
+    catalyst_app = None
+    if settings.catalyst_ocr_jobpool_id and settings.catalyst_ocr_appsail_target_id:
+        try:
+            from backend.app.services.catalyst_context import get_active_catalyst_app
+
+            catalyst_app = get_active_catalyst_app(request)
+        except Exception:
+            catalyst_app = None
+
+    ocr_job = enqueue_ocr_job(
+        db,
+        invoice=invoice,
+        settings=settings,
+        catalyst_app=catalyst_app,
+        background_runner=(
+            (lambda inv_id, job_id: background_tasks.add_task(_run_local_background_ocr, inv_id, job_id))
+            if catalyst_app is None
+            else None
+        ),
+    )
+
+    payload = AsyncExtractionStatusResponse(
+        invoice_id=invoice.id,
+        processing_status=invoice.processing_status,
+        error_message=invoice.error_message,
+        async_mode=True,
+        job=OcrJobResponse.model_validate(ocr_job),
+    )
+    return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content=payload.model_dump(mode="json"))
+
+
+@router.get(
+    "/{invoice_id}/extract/status",
+    response_model=AsyncExtractionStatusResponse,
+    summary="Get asynchronous OCR extraction job status for an invoice",
+)
+def get_extract_status(invoice_id: str, db: Session = Depends(get_db)):
+    invoice = db.query(Invoice).filter_by(id=invoice_id).first()
+    if not invoice:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
+
+    latest_job = (
+        db.query(OcrJob)
+        .filter(OcrJob.invoice_id == invoice_id)
+        .order_by(OcrJob.created_at.desc())
+        .first()
+    )
+    return AsyncExtractionStatusResponse(
+        invoice_id=invoice.id,
+        processing_status=invoice.processing_status,
+        error_message=invoice.error_message,
+        async_mode=True,
+        job=OcrJobResponse.model_validate(latest_job) if latest_job else None,
+    )
 
 
 @router.get("/{invoice_id}/products", response_model=ProductRowListResponse, summary="Get extracted product rows for an invoice")

@@ -3,14 +3,17 @@
 The coding agent must update this file at the end of every work session. Do not claim completion without test evidence.
 
 ## Current status
-- **Active Module**: Render + Vercel Production Integration (Phase 5 Completed; awaiting user review/push & live deployment)
-- **Current Phase**: Phase 5 — Production Frontend and Backend Integration (**COMPLETED**)
+- **Active Module**: Zoho Catalyst Native Migration (`feat/zoho-catalyst-native-migration` — Phases A–E implemented; awaiting user CLI login & Stratus one-time console activation for Phase F live deploy)
+- **Current Phase**: Phase E Complete / Phase F Pre-Deployment Verification
 - **Baseline Status**:
-  - **Cross-Origin Frontend ↔ Backend (`frontend/src/utils/api.ts`, `backend/app/api/routes/auth.py`, `backend/app/config.py`, `frontend/vercel.json`)**: Implemented `VITE_API_BASE_URL` resolution (`resolveApiUrl`), wired `AUTH_COOKIE_DOMAIN` across `login`/`me`/`logout`, added production cookie/CORS compatibility validation, exposed `Content-Disposition` & `Content-Length` via CORS, replaced all relative PDF `<iframe>`/pop-out and Excel `.xlsx` links with authenticated `fetch()` Blob helpers + `URL.revokeObjectURL()` cleanup, and added `frontend/vercel.json` SPA rewrites & security headers.
-  - **Log Hygiene (`store_repository.py`, `store_excel_exporter.py`, `auth_service.py`, `extraction_service.py`)**: Replaced supplier names, GSTINs, invoice numbers, user emails, and verbose tracebacks in logs with internal UUIDs and exception types.
-  - **Render Blueprint, R2, PostgreSQL & CI/CD**: Preserved intact (`render.yaml`, `.github/workflows/ci.yml`, `tests/synthetic_invoice_fixture.py`).
-  - **Full Combined Suite (SQLite + Live PostgreSQL 16)**: **313 passed, 0 failed, 0 skipped** in `65.09s`.
-  - **Frontend Verification**: `npm run typecheck`, `npm run lint`, `npm test` (`7/7`), `npm run build` (`1.38s`), and `npm audit --omit=dev --audit-level=high` (`0 vulnerabilities`).
+  - **Catalyst Project (`SrijainInvoice`, Org `60098783677`, Project `108399000000013050`, IN DC `Development`)**:
+    - Provisioned via Zoho MCP: **12 Data Store tables** (`Invoices`, `ProductRows`, `ExportBatches`, `Stores`, `StoreInvoiceLinks`, `SyntheticMobileAllocations`, `StoreExportBatches`, `StoreExportItems`, `Users`, `UserSessions`, `PasswordResetTokens`, `OcrJobs`) with all columns, unique constraints, and `ON-DELETE-CASCADE` foreign keys; **Job Pool** `ocr_appsail_pool` (`108399000000017001`, type `AppSail`, capacity `2`).
+    - Verified Slate is already activated (`CatalystbyZoho_List_All_Slate_Apps` succeeded).
+    - Pending one-time user action: (1) click **Stratus → Start Exploring** in Catalyst Console so `srijain-invoice-1083990000` protected bucket can be created, and (2) run `catalyst login --dc in` so `catalyst init` / `appsail:add` / `slate:create` / `catalyst deploy` can execute.
+  - **Catalyst Backend & Async OCR (`backend/app/config.py`, `database.py`, `orm_compat.py`, `catalyst_context.py`, `catalyst_datastore.py`, `storage.py`, `ocr_job_service.py`, `internal_jobs.py`, `invoices.py`, `Dockerfile.appsail`, `requirements.catalyst.txt`)**:
+    - Implemented `CatalystDataStoreSession`, `CatalystStratusStorageService`, zero-SQLAlchemy `orm_compat`, async Catalyst Job Scheduling OCR orchestration (`POST /api/invoices/{id}/extract` + `GET /api/invoices/{id}/extract/status` + `POST /api/internal/jobs/ocr-extract`), and standalone migration script (`scripts/migrate_postgres_r2_to_catalyst.py`).
+    - Verified zero-SQLAlchemy FastAPI boot (`DB_BACKEND=catalyst_datastore`, `STORAGE_BACKEND=catalyst_stratus`).
+  - **Frontend (`frontend/public/_redirects`, `frontend/src/components/InvoiceList.tsx`, `frontend/.env.example`)**: Added Slate SPA `_redirects` and async `202` OCR polling support; `npm run typecheck`, `npm run lint`, `npm test` (`7/7`), and `npm run build` (`1.50s`) passed.
 - **Last updated**: 2026-12-02
 
 ---

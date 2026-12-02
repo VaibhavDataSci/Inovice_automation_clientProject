@@ -11,7 +11,7 @@ import logging
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy.orm import Session
+from backend.app.orm_compat import Session
 
 from backend.app.database import get_db
 from backend.app.api.dependencies.auth import require_authenticated_user

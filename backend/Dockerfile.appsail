@@ -1,0 +1,46 @@
+FROM python:3.13-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    OMP_THREAD_LIMIT=2 \
+    X_ZOHO_CATALYST_LISTEN_PORT=9000
+
+# Install native Tesseract OCR + English language data and minimal runtime libs
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    tesseract-ocr \
+    tesseract-ocr-eng \
+    libglib2.0-0 \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create non-root runtime user
+RUN groupadd --gid 10001 appuser && \
+    useradd --uid 10001 --gid appuser --create-home --shell /bin/bash appuser
+
+WORKDIR /app
+
+# Install Catalyst-native Python dependencies first for layer caching
+COPY backend/requirements.catalyst.txt /app/backend/requirements.catalyst.txt
+RUN pip install --upgrade pip && \
+    pip install --no-cache-dir -r /app/backend/requirements.catalyst.txt && \
+    pip check
+
+# Copy backend code and authoritative Excel templates only
+COPY backend /app/backend
+COPY reference/Product_Master_Data.xlsx /app/reference/Product_Master_Data.xlsx
+COPY reference/cust.xlsx /app/reference/cust.xlsx
+
+# Scratch directory for temporary processing if needed (durable data lives in Data Store + Stratus)
+RUN mkdir -p /app/data/tmp && \
+    chown -R appuser:appuser /app
+
+USER appuser
+
+# EXPOSE is documentation only; Catalyst AppSail injects X_ZOHO_CATALYST_LISTEN_PORT (default 9000)
+EXPOSE 9000
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
+    CMD python -c "import os, urllib.request; port = os.environ.get('X_ZOHO_CATALYST_LISTEN_PORT', '9000'); urllib.request.urlopen(f'http://127.0.0.1:{port}/api/health', timeout=5)" || exit 1
+
+CMD ["sh", "-c", "exec uvicorn backend.app.main:app --host 0.0.0.0 --port ${X_ZOHO_CATALYST_LISTEN_PORT:-9000} --workers 1 --proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 30"]

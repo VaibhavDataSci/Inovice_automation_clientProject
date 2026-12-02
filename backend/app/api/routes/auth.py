@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy.orm import Session
+from backend.app.orm_compat import Session
 
 from backend.app.api.dependencies.auth import (
     require_admin_user,

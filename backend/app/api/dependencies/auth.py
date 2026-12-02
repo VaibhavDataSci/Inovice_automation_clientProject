@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hmac
 from fastapi import Depends, HTTPException, Request, status
-from sqlalchemy.orm import Session
+from backend.app.orm_compat import Session
 
 from backend.app.config import get_settings
 from backend.app.database import get_db

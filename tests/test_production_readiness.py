@@ -26,16 +26,13 @@ def _valid_prod_settings(**overrides) -> Settings:
     params = dict(
         _env_file=None,
         app_env="production",
-        database_url="postgresql://user:pass@pg-host:5432/invoice_db",
-        storage_backend="r2",
-        r2_account_id="acct123456",
-        r2_bucket_name="invoice-prod-private",
-        r2_access_key_id="dummy-access-key",
-        r2_secret_access_key="dummy-secret-key-not-real",
+        db_backend="catalyst_datastore",
+        storage_backend="catalyst_stratus",
+        catalyst_stratus_bucket="srijain-invoice-1083990000",
         auth_secret_key="0123456789abcdef0123456789abcdef0123456789abcdef",
-        cors_allowed_origins="https://app.example.com",
+        cors_allowed_origins="https://srijain-invoice.onslate.in",
         auth_cookie_secure=True,
-        auth_cookie_samesite="lax",
+        auth_cookie_samesite="none",
     )
     params.update(overrides)
     return Settings(**params)
@@ -50,26 +47,22 @@ class TestProductionConfigGuardrails:
         assert cfg.api_docs_enabled is False
         assert cfg.effective_cors_origins == ["https://app.example.com", "https://admin.example.com"]
         assert cfg.effective_cookie_secure is True
-        assert cfg.effective_cookie_samesite == "lax"
+        assert cfg.effective_cookie_samesite == "none"
 
     def test_production_refuses_default_or_explicit_sqlite(self):
-        # Default database_url fallback in production MUST fail cleanly
         s_default = Settings(
             _env_file=None,
             app_env="production",
-            storage_backend="r2",
-            r2_account_id="acct",
-            r2_bucket_name="bkt",
-            r2_access_key_id="key",
-            r2_secret_access_key="sec",
+            storage_backend="catalyst_stratus",
+            catalyst_stratus_bucket="srijain-invoice-1083990000",
             auth_secret_key="x" * 40,
             cors_allowed_origins="https://app.example.com",
         )
-        with pytest.raises(ConfigurationError, match="DATABASE_URL is required in production"):
+        with pytest.raises(ConfigurationError, match="SQLite is forbidden in production"):
             validate_production_config(s_default)
 
-        s_explicit_sqlite = _valid_prod_settings(database_url="sqlite:///./data/forbidden_prod.db")
-        with pytest.raises(ConfigurationError, match="SQLite DATABASE_URL is forbidden in production"):
+        s_explicit_sqlite = _valid_prod_settings(db_backend="sqlite", database_url="sqlite:///./data/forbidden_prod.db")
+        with pytest.raises(ConfigurationError, match="SQLite is forbidden in production"):
             validate_production_database_url(s_explicit_sqlite)
 
     def test_production_database_module_import_fails_fast_without_creating_sqlite_file(self, tmp_path):
@@ -77,6 +70,7 @@ class TestProductionConfigGuardrails:
         env = os.environ.copy()
         env["APP_ENV"] = "production"
         env["ENVIRONMENT"] = "production"
+        env["DB_BACKEND"] = "sqlite"
         env["DATABASE_URL"] = f"sqlite:///{target_db}"
         proc = subprocess.run(
             [sys.executable, "-c", "import backend.app.database"],
@@ -86,15 +80,15 @@ class TestProductionConfigGuardrails:
             text=True,
         )
         assert proc.returncode != 0
-        assert "SQLite DATABASE_URL is forbidden in production" in (proc.stderr + proc.stdout)
+        assert "SQLite is forbidden in production" in (proc.stderr + proc.stdout)
         assert not target_db.exists()
 
-    def test_production_requires_r2_strong_secret_and_explicit_cors(self):
-        with pytest.raises(ConfigurationError, match="STORAGE_BACKEND must be 'r2'"):
+    def test_production_requires_stratus_strong_secret_and_explicit_cors(self):
+        with pytest.raises(ConfigurationError, match="STORAGE_BACKEND must be 'catalyst_stratus'"):
             validate_production_config(_valid_prod_settings(storage_backend="local"))
 
-        with pytest.raises(StorageConfigurationError):
-            validate_production_config(_valid_prod_settings(r2_secret_access_key=None))
+        with pytest.raises(ConfigurationError, match="CATALYST_STRATUS_BUCKET"):
+            validate_production_config(_valid_prod_settings(catalyst_stratus_bucket=None))
 
         with pytest.raises(RuntimeError, match="AUTH_SECRET_KEY"):
             validate_production_config(_valid_prod_settings(auth_secret_key="too-short"))
@@ -106,12 +100,9 @@ class TestProductionConfigGuardrails:
             cfg_no_cors = Settings(
                 _env_file=None,
                 app_env="production",
-                database_url="postgresql://u:p@host:5432/db",
-                storage_backend="r2",
-                r2_account_id="acct",
-                r2_bucket_name="bkt",
-                r2_access_key_id="key",
-                r2_secret_access_key="sec",
+                db_backend="catalyst_datastore",
+                storage_backend="catalyst_stratus",
+                catalyst_stratus_bucket="srijain-invoice-1083990000",
                 auth_secret_key="a" * 48,
             )
             validate_production_config(cfg_no_cors)

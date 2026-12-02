@@ -15,7 +15,7 @@ from datetime import timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.orm import Session
+from backend.app.orm_compat import Session
 
 from backend.app.database import get_db
 from backend.app.models.store import Store

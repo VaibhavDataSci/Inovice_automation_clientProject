@@ -12,20 +12,20 @@ Business rules enforced here:
 
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import (
-    Column,
-    String,
-    Float,
+from backend.app.database import Base
+from backend.app.orm_compat import (
     Boolean,
+    Column,
     DateTime,
+    Float,
     ForeignKey,
-    JSON,
-    UniqueConstraint,
     Index,
+    JSON,
+    String,
+    UniqueConstraint,
+    relationship,
     true,
 )
-from sqlalchemy.orm import relationship
-from backend.app.database import Base
 
 
 def _uuid() -> str:

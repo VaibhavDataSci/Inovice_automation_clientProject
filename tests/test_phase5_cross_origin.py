@@ -70,22 +70,19 @@ class TestCrossOriginCookieAndCORSConfig:
         base = dict(
             _env_file=None,
             app_env="production",
-            database_url="postgresql://u:p@pg:5432/db",
-            storage_backend="r2",
-            r2_account_id="acct123",
-            r2_bucket_name="bkt123",
-            r2_access_key_id="key123",
-            r2_secret_access_key="sec123",
+            db_backend="catalyst_datastore",
+            storage_backend="catalyst_stratus",
+            catalyst_stratus_bucket="srijain-invoice-1083990000",
             auth_secret_key="0123456789abcdef0123456789abcdef0123456789abcdef",
             cors_allowed_origins="https://app.example.com",
         )
 
         # Public suffix domains rejected
         with pytest.raises(ConfigurationError, match="public suffix"):
-            validate_production_config(Settings(**base, auth_cookie_domain=".onrender.com"))
+            validate_production_config(Settings(**base, auth_cookie_domain=".onslate.in"))
 
         with pytest.raises(ConfigurationError, match="public suffix"):
-            validate_production_config(Settings(**base, auth_cookie_domain=".vercel.app"))
+            validate_production_config(Settings(**base, auth_cookie_domain=".catalystappsail.in"))
 
         # Scheme / port in cookie domain rejected
         with pytest.raises(ConfigurationError, match="hostname"):
@@ -106,9 +103,9 @@ class TestCrossOriginCookieAndCORSConfig:
         # Valid parent domain + CORS subdomain accepted
         validate_production_config(Settings(**base, auth_cookie_domain=".example.com", auth_cookie_samesite="lax"))
 
-        # Valid separate staging domains (empty domain + SameSite=none + Secure=true) accepted
+        # Valid separate Slate/AppSail origins (empty domain + SameSite=none + Secure=true) accepted
         staging_cfg = dict(base)
-        staging_cfg["cors_allowed_origins"] = "https://invoice-ui.vercel.app"
+        staging_cfg["cors_allowed_origins"] = "https://srijain-invoice.onslate.in"
         validate_production_config(Settings(**staging_cfg, auth_cookie_domain="", auth_cookie_samesite="none", auth_cookie_secure=True))
 
     def test_credentialed_cors_and_cross_origin_pdf_product_store_downloads(

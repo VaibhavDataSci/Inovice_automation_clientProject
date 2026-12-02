@@ -1,4 +1,4 @@
-"""Pluggable file storage abstraction supporting local filesystem and Cloudflare R2 (S3 API)."""
+"""Pluggable file storage abstraction supporting local filesystem, Zoho Catalyst Stratus, and legacy S3/R2."""
 from __future__ import annotations
 
 import hashlib
@@ -8,11 +8,7 @@ import threading
 import uuid
 from abc import ABC, abstractmethod
 from pathlib import Path, PurePosixPath
-from typing import Any, Dict, Iterator, Optional, Tuple
-
-import boto3
-from botocore.config import Config as BotoConfig
-from botocore.exceptions import BotoCoreError, ClientError
+from typing import Any, Callable, Dict, Iterator, Optional, Tuple
 
 from backend.app.config import Settings, get_settings
 
@@ -53,14 +49,28 @@ def normalize_object_key(file_path: str) -> str:
     return "/".join(parts)
 
 
-def _is_not_found_client_error(exc: ClientError) -> bool:
-    code = str(exc.response.get("Error", {}).get("Code", ""))
-    http_status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+def _is_not_found_client_error(exc: Exception) -> bool:
+    resp = getattr(exc, "response", None) or {}
+    code = str(resp.get("Error", {}).get("Code", ""))
+    http_status = resp.get("ResponseMetadata", {}).get("HTTPStatusCode")
     return code in {"404", "NoSuchKey", "NotFound", "NoSuchBucket"} or http_status == 404
 
 
+def _is_catalyst_not_found(exc: Exception) -> bool:
+    status_code = getattr(exc, "http_status_code", None)
+    code = str(getattr(exc, "error_code", "") or "").upper()
+    msg = str(exc).upper()
+    return (
+        status_code == 404
+        or "NOT_FOUND" in code
+        or "NO_SUCH_KEY" in code
+        or "KEY_NOT_FOUND" in code
+        or "OBJECT NOT FOUND" in msg
+    )
+
+
 class StorageService(ABC):
-    """Abstract base interface for private file storage (Local filesystem or Cloudflare R2)."""
+    """Abstract base interface for private file storage (Local filesystem or Catalyst Stratus)."""
 
     @abstractmethod
     def save_file(
@@ -141,9 +151,19 @@ class StorageService(ABC):
             content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
 
+    def save_raw_ocr_json(self, *, invoice_id: str, content: bytes) -> str:
+        """Persist full OCR payload JSON for audit provenance."""
+        clean_id = normalize_object_key(invoice_id)
+        return self.save_file(
+            content=content,
+            filename="raw_ocr.json",
+            subfolder=f"invoices/{clean_id}",
+            content_type="application/json",
+        )
+
 
 class LocalStorageService(StorageService):
-    """Local filesystem persistent storage implementation."""
+    """Local filesystem persistent storage implementation (dev & unit tests)."""
 
     def __init__(self, base_dir: Optional[str] = None):
         settings = get_settings()
@@ -159,7 +179,6 @@ class LocalStorageService(StorageService):
     def _resolve_path(self, file_path: str) -> Path:
         normalized = normalize_object_key(file_path)
         resolved = (self.base_dir / normalized).resolve()
-        # Security check: prevent directory traversal
         if not resolved.is_relative_to(self.base_dir):
             raise ValueError(f"Path traversal detected: {file_path}")
         return resolved
@@ -235,8 +254,170 @@ class LocalStorageService(StorageService):
         return initialized, None
 
 
+class CatalystStratusStorageService(StorageService):
+    """Private Zoho Catalyst CloudScale Stratus object storage service."""
+
+    def __init__(
+        self,
+        *,
+        bucket_name: str,
+        app_provider: Optional[Callable[[], Any]] = None,
+    ):
+        clean_bucket = (bucket_name or "").strip()
+        if not clean_bucket:
+            raise StorageConfigurationError(
+                "CATALYST_STRATUS_BUCKET must be configured when STORAGE_BACKEND=catalyst_stratus."
+            )
+        self.bucket_name = clean_bucket
+        self._app_provider = app_provider
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> "CatalystStratusStorageService":
+        return cls(bucket_name=settings.catalyst_stratus_bucket or "")
+
+    def _get_bucket(self) -> Any:
+        if self._app_provider is not None:
+            app = self._app_provider()
+        else:
+            from backend.app.services.catalyst_context import get_active_catalyst_app
+
+            app = get_active_catalyst_app()
+        return app.stratus().bucket(self.bucket_name)
+
+    def save_invoice_pdf(
+        self,
+        *,
+        invoice_id: str,
+        content: bytes,
+        original_filename: str,
+    ) -> str:
+        clean_stem = sanitize_filename_stem(original_filename, fallback="invoice")
+        unique_name = f"{uuid.uuid4().hex[:12]}_{clean_stem}.pdf"
+        return self.save_file(
+            content=content,
+            filename=unique_name,
+            subfolder=f"invoices/{normalize_object_key(invoice_id)}",
+            content_type="application/pdf",
+        )
+
+    def save_product_export(self, *, batch_id: str, content: bytes, filename: str) -> str:
+        clean_id = normalize_object_key(batch_id)
+        return self.save_file(
+            content=content,
+            filename=f"{clean_id}.xlsx",
+            subfolder="exports/products",
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+
+    def save_store_export(self, *, batch_id: str, content: bytes, filename: str) -> str:
+        clean_id = normalize_object_key(batch_id)
+        return self.save_file(
+            content=content,
+            filename=f"{clean_id}.xlsx",
+            subfolder="exports/stores",
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+
+    def save_file(
+        self,
+        content: bytes,
+        filename: str,
+        subfolder: str = "pdfs",
+        content_type: Optional[str] = None,
+    ) -> str:
+        safe_filename = PurePosixPath(filename.replace("\\", "/")).name
+        if not safe_filename or safe_filename in {".", ".."}:
+            raise ValueError(f"Invalid filename: {filename}")
+        safe_subfolder = normalize_object_key(subfolder)
+        object_key = normalize_object_key(f"{safe_subfolder}/{safe_filename}")
+
+        try:
+            bucket = self._get_bucket()
+            options: Dict[str, Any] = {
+                "overwrite": "true",
+                "content_type": content_type or "application/octet-stream",
+            }
+            bucket.put_object(object_key, content, options)
+            return object_key
+        except Exception as exc:
+            logger.error("Failed uploading object '%s' to Catalyst Stratus: %s", object_key, type(exc).__name__)
+            raise StorageOperationError(
+                f"Failed to store object '{object_key}' in Catalyst Stratus."
+            ) from exc
+
+    def get_file(self, file_path: str) -> bytes:
+        object_key = normalize_object_key(file_path)
+        try:
+            bucket = self._get_bucket()
+            data = bucket.get_object(object_key)
+            if isinstance(data, bytes):
+                return data
+            if isinstance(data, bytearray):
+                return bytes(data)
+            if hasattr(data, "read"):
+                return data.read()
+            return bytes(data)
+        except Exception as exc:
+            if _is_catalyst_not_found(exc):
+                raise FileNotFoundError(f"Object not found in Catalyst Stratus: {object_key}") from exc
+            logger.error("Failed reading object '%s' from Catalyst Stratus: %s", object_key, type(exc).__name__)
+            raise StorageOperationError(
+                f"Failed to read object '{object_key}' from Catalyst Stratus."
+            ) from exc
+
+    def delete_file(self, file_path: str) -> bool:
+        try:
+            object_key = normalize_object_key(file_path)
+        except ValueError:
+            return False
+
+        if not self.file_exists(object_key):
+            return False
+
+        try:
+            bucket = self._get_bucket()
+            bucket.delete_object(object_key)
+            return True
+        except Exception as exc:
+            if _is_catalyst_not_found(exc):
+                return False
+            logger.error("Failed deleting object '%s' from Catalyst Stratus: %s", object_key, type(exc).__name__)
+            raise StorageOperationError(
+                f"Failed to delete object '{object_key}' from Catalyst Stratus."
+            ) from exc
+
+    def file_exists(self, file_path: str) -> bool:
+        try:
+            object_key = normalize_object_key(file_path)
+        except ValueError:
+            return False
+
+        try:
+            bucket = self._get_bucket()
+            return bool(bucket.head_object(object_key, throw_err=False))
+        except Exception as exc:
+            if _is_catalyst_not_found(exc):
+                return False
+            logger.error("Failed checking object '%s' existence in Stratus: %s", object_key, type(exc).__name__)
+            raise StorageOperationError(
+                f"Failed to check object '{object_key}' in Catalyst Stratus."
+            ) from exc
+
+    def get_absolute_path(self, file_path: str) -> Optional[str]:
+        return None
+
+    def check_health(self) -> Tuple[bool, Optional[str]]:
+        try:
+            bucket = self._get_bucket()
+            details = bucket.get_details()
+            return bool(details), None
+        except Exception as exc:
+            logger.warning("Catalyst Stratus health check failed: %s", type(exc).__name__)
+            return False, None
+
+
 class S3StorageService(StorageService):
-    """Private S3-compatible object storage service targeting Cloudflare R2."""
+    """Legacy S3-compatible object storage (retained only for offline R2->Stratus migration)."""
 
     def __init__(
         self,
@@ -285,6 +466,9 @@ class S3StorageService(StorageService):
         secret_access_key: str,
         region: str,
     ) -> Any:
+        import boto3
+        from botocore.config import Config as BotoConfig
+
         cred_digest = hashlib.sha256(f"{access_key_id}:{secret_access_key}".encode("utf-8")).hexdigest()
         cache_key = (endpoint_url, region, cred_digest)
         with _CLIENT_CACHE_LOCK:
@@ -374,8 +558,8 @@ class S3StorageService(StorageService):
                 ContentType=content_type or "application/octet-stream",
             )
             return object_key
-        except (ClientError, BotoCoreError) as exc:
-            logger.error("Failed uploading object '%s' to R2 storage: %s", object_key, type(exc).__name__)
+        except Exception as exc:
+            logger.error("Failed uploading object '%s' to S3 storage: %s", object_key, type(exc).__name__)
             raise StorageOperationError(f"Failed to store object '{object_key}' in object storage.") from exc
 
     def get_file(self, file_path: str) -> bytes:
@@ -388,13 +572,10 @@ class S3StorageService(StorageService):
             finally:
                 if hasattr(body, "close"):
                     body.close()
-        except ClientError as exc:
+        except Exception as exc:
             if _is_not_found_client_error(exc):
-                raise FileNotFoundError(f"Object not found in R2 storage: {object_key}") from exc
-            logger.error("Failed reading object '%s' from R2 storage: %s", object_key, type(exc).__name__)
-            raise StorageOperationError(f"Failed to read object '{object_key}' from object storage.") from exc
-        except BotoCoreError as exc:
-            logger.error("Transport error reading object '%s': %s", object_key, type(exc).__name__)
+                raise FileNotFoundError(f"Object not found in S3 storage: {object_key}") from exc
+            logger.error("Failed reading object '%s' from S3 storage: %s", object_key, type(exc).__name__)
             raise StorageOperationError(f"Failed to read object '{object_key}' from object storage.") from exc
 
     def open_stream(
@@ -405,13 +586,10 @@ class S3StorageService(StorageService):
         object_key = normalize_object_key(file_path)
         try:
             resp = self._client.get_object(Bucket=self.bucket_name, Key=object_key)
-        except ClientError as exc:
+        except Exception as exc:
             if _is_not_found_client_error(exc):
-                raise FileNotFoundError(f"Object not found in R2 storage: {object_key}") from exc
-            logger.error("Failed streaming object '%s' from R2 storage: %s", object_key, type(exc).__name__)
-            raise StorageOperationError(f"Failed to stream object '{object_key}' from object storage.") from exc
-        except BotoCoreError as exc:
-            logger.error("Transport error streaming object '%s': %s", object_key, type(exc).__name__)
+                raise FileNotFoundError(f"Object not found in S3 storage: {object_key}") from exc
+            logger.error("Failed streaming object '%s' from S3 storage: %s", object_key, type(exc).__name__)
             raise StorageOperationError(f"Failed to stream object '{object_key}' from object storage.") from exc
 
         body = resp["Body"]
@@ -447,13 +625,10 @@ class S3StorageService(StorageService):
         try:
             self._client.delete_object(Bucket=self.bucket_name, Key=object_key)
             return True
-        except ClientError as exc:
+        except Exception as exc:
             if _is_not_found_client_error(exc):
                 return False
-            logger.error("Failed deleting object '%s' from R2 storage: %s", object_key, type(exc).__name__)
-            raise StorageOperationError(f"Failed to delete object '{object_key}' from object storage.") from exc
-        except BotoCoreError as exc:
-            logger.error("Transport error deleting object '%s': %s", object_key, type(exc).__name__)
+            logger.error("Failed deleting object '%s' from S3 storage: %s", object_key, type(exc).__name__)
             raise StorageOperationError(f"Failed to delete object '{object_key}' from object storage.") from exc
 
     def file_exists(self, file_path: str) -> bool:
@@ -465,13 +640,10 @@ class S3StorageService(StorageService):
         try:
             self._client.head_object(Bucket=self.bucket_name, Key=object_key)
             return True
-        except ClientError as exc:
+        except Exception as exc:
             if _is_not_found_client_error(exc):
                 return False
             logger.error("Failed checking object '%s' existence: %s", object_key, type(exc).__name__)
-            raise StorageOperationError(f"Failed to check object '{object_key}' in object storage.") from exc
-        except BotoCoreError as exc:
-            logger.error("Transport error checking object '%s': %s", object_key, type(exc).__name__)
             raise StorageOperationError(f"Failed to check object '{object_key}' in object storage.") from exc
 
     def get_absolute_path(self, file_path: str) -> Optional[str]:
@@ -481,8 +653,8 @@ class S3StorageService(StorageService):
         try:
             self._client.head_bucket(Bucket=self.bucket_name)
             return True, None
-        except (ClientError, BotoCoreError) as exc:
-            logger.warning("R2 bucket health check failed: %s", type(exc).__name__)
+        except Exception as exc:
+            logger.warning("S3 bucket health check failed: %s", type(exc).__name__)
             return False, None
 
 
@@ -493,13 +665,15 @@ def clear_s3_client_cache() -> None:
 
 
 def get_storage_service() -> StorageService:
-    """Factory returning the configured storage backend ('local' or 'r2')."""
+    """Factory returning the configured storage backend ('local', 'catalyst_stratus', or legacy 'r2')."""
     settings = get_settings()
     backend = (settings.storage_backend or "local").strip().lower()
     if backend == "local":
         return LocalStorageService(settings.local_storage_dir)
+    if backend in {"catalyst_stratus", "stratus"}:
+        return CatalystStratusStorageService.from_settings(settings)
     if backend in {"r2", "s3"}:
         return S3StorageService.from_settings(settings)
     raise StorageConfigurationError(
-        f"Unsupported storage backend '{settings.storage_backend}'. Expected 'local' or 'r2'."
+        f"Unsupported storage backend '{settings.storage_backend}'. Expected 'local' or 'catalyst_stratus'."
     )

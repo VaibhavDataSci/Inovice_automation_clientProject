@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Integer, DateTime, JSON
 from backend.app.database import Base
+from backend.app.orm_compat import Column, DateTime, Integer, JSON, String
 
 
 def generate_uuid() -> str:

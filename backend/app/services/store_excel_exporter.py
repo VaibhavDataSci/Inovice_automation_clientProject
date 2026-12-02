@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import List, Tuple, Optional, Dict, Any
 
 import openpyxl
-from sqlalchemy.orm import Session
+from backend.app.orm_compat import Session
 
 from backend.app.models.store import Store, StoreInvoiceLink
 from backend.app.models.store_export import StoreExportBatch, StoreExportItem

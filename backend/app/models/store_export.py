@@ -6,10 +6,8 @@ and which source invoice reference was used for Col L (Document Type) and Col M 
 """
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Integer, DateTime, ForeignKey, JSON
-from sqlalchemy.orm import relationship
-
 from backend.app.database import Base
+from backend.app.orm_compat import Column, DateTime, ForeignKey, Integer, JSON, String, relationship
 
 
 def generate_uuid() -> str:

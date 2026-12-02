@@ -98,11 +98,48 @@ export default function InvoiceList({
     }
   };
 
+  const pollExtractUntilComplete = async (inv: Invoice): Promise<void> => {
+    const maxAttempts = 72; // ~3 minutes
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      const statusRes = await apiFetch(`/api/invoices/${inv.id}/extract/status`);
+      if (!statusRes.ok) {
+        continue;
+      }
+      const statusData = await statusRes.json();
+      if (
+        statusData.processing_status === 'extracted' ||
+        statusData.processing_status === 'needs_review' ||
+        statusData.processing_status === 'verified'
+      ) {
+        const invRes = await apiFetch(`/api/invoices/${inv.id}`);
+        const updatedInv = invRes.ok ? await invRes.json() : inv;
+        onRefresh();
+        setSelectedInvoiceForProducts({
+          ...inv,
+          ...updatedInv,
+          processing_status: statusData.processing_status,
+        });
+        return;
+      }
+      if (statusData.processing_status === 'failed') {
+        onRefresh();
+        alert(`Extraction failed: ${statusData.error_message || 'Background OCR failed'}`);
+        return;
+      }
+    }
+    onRefresh();
+    alert('OCR job is still running in the background. Refresh the queue shortly to view results.');
+  };
+
   const handleExtract = async (inv: Invoice) => {
     setExtractingId(inv.id);
     try {
       const res = await apiFetch(`/api/invoices/${inv.id}/extract`, { method: 'POST' });
-      if (res.ok) {
+      if (res.status === 202) {
+        onRefresh();
+        await pollExtractUntilComplete(inv);
+      } else if (res.ok) {
         const summary = await res.json();
         onRefresh();
         // Open modal showing extracted products

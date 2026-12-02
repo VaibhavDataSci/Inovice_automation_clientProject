@@ -4,7 +4,7 @@ Usage:
     # Interactive prompts (recommended):
     .venv/bin/python -m backend.app.cli.create_admin
 
-    # Or via environment variables (useful inside Docker Compose containers):
+    # Or via environment variables (local SQLite or Catalyst Data Store with CATALYST_AUTH):
     INITIAL_ADMIN_EMAIL="admin@company.com" \\
     INITIAL_ADMIN_NAME="Primary Admin" \\
     INITIAL_ADMIN_PASSWORD="..." \\
@@ -17,7 +17,7 @@ import getpass
 import os
 import sys
 
-from backend.app.database import Base, IS_SQLITE, SessionLocal, engine, migrate_auth_schema
+from backend.app.database import Base, IS_SQLITE, SessionLocal, engine, migrate_auth_schema, open_db_session
 from backend.app.services.auth_service import (
     InitialAdminExistsError,
     ValidationAuthError,
@@ -59,13 +59,12 @@ def main(argv: list[str] | None = None) -> int:
             print("Error: Passwords do not match.", file=sys.stderr)
             return 1
 
-    # Ensure database schema exists cleanly without touching business rows
     import backend.app.models  # noqa: F401
-    if IS_SQLITE:
+    if IS_SQLITE and engine is not None:
         Base.metadata.create_all(bind=engine)
-    migrate_auth_schema(engine)
+        migrate_auth_schema(engine)
 
-    db = SessionLocal()
+    db = SessionLocal() if (IS_SQLITE and SessionLocal is not None) else open_db_session()
     try:
         user = create_initial_admin(
             db,

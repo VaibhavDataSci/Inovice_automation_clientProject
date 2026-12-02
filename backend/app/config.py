@@ -1,4 +1,5 @@
 import json
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, List, Optional
@@ -28,41 +29,68 @@ def parse_origin_list(raw: Any) -> List[str]:
 
 class Settings(BaseSettings):
     app_name: str = "Supplier Invoice to Excel Automation"
-    app_version: str = "0.1.0"
+    app_version: str = "0.2.0-catalyst"
     environment: str = "development"
     app_env: Optional[str] = None
+    app_platform: str = "local"  # 'local' | 'catalyst'
     log_level: str = "INFO"
     enable_api_docs: Optional[bool] = None
 
-    # Server configuration
+    # Server configuration (Catalyst AppSail injects X_ZOHO_CATALYST_LISTEN_PORT)
     host: str = "0.0.0.0"
-    port: int = 8000
+    port: int = Field(
+        default=8000,
+        validation_alias=AliasChoices("X_ZOHO_CATALYST_LISTEN_PORT", "PORT", "port"),
+    )
     cors_origins: List[str] = [
         "http://localhost:5173",
         "http://127.0.0.1:5173",
         "http://localhost:3000",
         "http://127.0.0.1:3000",
+        "http://localhost:4800",
+        "http://127.0.0.1:4800",
     ]
     cors_allowed_origins: Optional[str] = None
+    catalyst_gateway_cors: bool = False  # Set true when Catalyst Authorized Domains injects CORS headers
 
     # Database configuration
-    # SQLite is strictly for local dev/tests; production enforces PostgreSQL.
+    # 'sqlite' is strictly for local dev/tests; 'catalyst_datastore' is used on Zoho Catalyst.
+    db_backend: str = "sqlite"
     database_url: str = Field(
         default="sqlite:///./data/app.db",
         validation_alias=AliasChoices("DATABASE_URL", "database_url"),
     )
 
     # Storage configuration
-    # Supports 'local' (filesystem) and 'r2' (Cloudflare R2 S3-compatible object storage)
+    # Supports 'local' (filesystem for dev/tests) and 'catalyst_stratus' (Zoho Catalyst Stratus)
     storage_backend: str = "local"
     local_storage_dir: str = "./data/storage"
     max_upload_size_bytes: int = 25 * 1024 * 1024  # 25 MB default limit
+
+    # Catalyst Stratus & Project Configuration
+    catalyst_stratus_bucket: Optional[str] = None
+    catalyst_project_id: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("CATALYST_PROJECT_ID", "catalyst_project_id"),
+    )
+    catalyst_org_id: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("X_ZOHO_CATALYST_ORG_ID", "CATALYST_ORG_ID", "catalyst_org_id"),
+    )
+    catalyst_environment: str = Field(
+        default="Development",
+        validation_alias=AliasChoices("X_ZOHO_CATALYST_ENVIRONMENT", "CATALYST_ENVIRONMENT", "catalyst_environment"),
+    )
+    catalyst_ocr_jobpool_id: Optional[str] = None
+    catalyst_ocr_appsail_target_id: Optional[str] = None
+    catalyst_ocr_job_secret: Optional[str] = None
+    catalyst_ocr_async_enabled: bool = False
 
     # OCR reliability controls
     ocr_page_timeout_seconds: int = 30
     ocr_max_concurrency: int = 2
 
-    # Cloudflare R2 / S3-compatible object storage configuration (used when STORAGE_BACKEND=r2)
+    # Legacy optional S3/R2 fields kept only for offline migration utility scripts
     r2_account_id: Optional[str] = None
     r2_access_key_id: Optional[str] = None
     r2_secret_access_key: Optional[str] = None
@@ -93,9 +121,16 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _sync_env_aliases(self) -> "Settings":
-        # Track whether DATABASE_URL was explicitly supplied beyond default
         if self.app_env and self.app_env.strip():
             self.environment = self.app_env.strip()
+
+        # Auto-detect Catalyst AppSail runtime when platform env vars are injected
+        if (
+            self.app_platform == "local"
+            and (os.getenv("X_ZOHO_CATALYST_RESOURCE_ID") or os.getenv("X_ZOHO_CATALYST_LISTEN_PORT"))
+        ):
+            self.app_platform = "catalyst"
+
         if self.cors_allowed_origins is not None and self.cors_allowed_origins.strip():
             self.cors_origins = parse_origin_list(self.cors_allowed_origins)
         if self.auth_cookie_secure is not None and self.session_cookie_secure is None:
@@ -107,6 +142,17 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return (self.environment or "").strip().lower() == "production"
+
+    @property
+    def is_catalyst_platform(self) -> bool:
+        return (self.app_platform or "").strip().lower() == "catalyst"
+
+    @property
+    def effective_db_backend(self) -> str:
+        raw = (self.db_backend or "").strip().lower()
+        if raw:
+            return raw
+        return "catalyst_datastore" if self.is_catalyst_platform else "sqlite"
 
     @property
     def api_docs_enabled(self) -> bool:
@@ -144,7 +190,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=(str(ROOT_DIR / ".env"), ".env", "../.env"),
         env_file_encoding="utf-8",
-        extra="ignore"
+        extra="ignore",
     )
 
 
@@ -163,30 +209,22 @@ class ConfigurationError(RuntimeError):
 
 
 def validate_production_database_url(settings: Settings) -> None:
-    """Enforce PostgreSQL in production; forbid missing DATABASE_URL or SQLite fallback."""
+    """Enforce Catalyst Data Store in production; forbid SQLite fallback in production."""
     if not settings.is_production:
         return
 
-    raw_url = (settings.database_url or "").strip()
-    explicitly_set = "database_url" in settings.model_fields_set or not raw_url.startswith("sqlite")
-    if not explicitly_set or not raw_url:
+    db_backend = settings.effective_db_backend
+    if db_backend == "catalyst_datastore":
+        return
+
+    if db_backend == "sqlite":
         raise ConfigurationError(
-            "DATABASE_URL is required in production (SQLite fallback is disabled)."
+            "SQLite is forbidden in production. Configure DB_BACKEND=catalyst_datastore."
         )
 
-    lower = raw_url.lower()
-    if lower.startswith("sqlite"):
-        raise ConfigurationError(
-            "SQLite DATABASE_URL is forbidden in production. Configure a PostgreSQL DATABASE_URL."
-        )
-    if not (
-        lower.startswith("postgres://")
-        or lower.startswith("postgresql://")
-        or lower.startswith("postgresql+psycopg://")
-    ):
-        raise ConfigurationError(
-            "Unsupported production DATABASE_URL scheme. Expected PostgreSQL (postgresql:// or postgresql+psycopg://)."
-        )
+    raise ConfigurationError(
+        f"Unsupported production DB_BACKEND '{db_backend}'. Expected 'catalyst_datastore'."
+    )
 
 
 def validate_production_config(settings: Optional[Settings] = None) -> None:
@@ -201,12 +239,14 @@ def validate_production_config(settings: Optional[Settings] = None) -> None:
     validate_startup_auth_config(cfg)
 
     backend = (cfg.storage_backend or "").strip().lower()
-    if backend not in {"r2", "s3"}:
+    if backend != "catalyst_stratus":
         raise ConfigurationError(
-            "STORAGE_BACKEND must be 'r2' in production (local ephemeral disk storage is disabled)."
+            "STORAGE_BACKEND must be 'catalyst_stratus' in production (local ephemeral disk storage is disabled)."
         )
-    from backend.app.services.storage import S3StorageService
-    S3StorageService.from_settings(cfg)
+    if not (cfg.catalyst_stratus_bucket or "").strip():
+        raise ConfigurationError(
+            "CATALYST_STRATUS_BUCKET is required when STORAGE_BACKEND=catalyst_stratus."
+        )
 
     cors_explicit = (
         "cors_origins" in cfg.model_fields_set
@@ -239,16 +279,31 @@ def validate_production_config(settings: Optional[Settings] = None) -> None:
                 "AUTH_COOKIE_DOMAIN must be a hostname or leading-dot parent domain without scheme, port, or path."
             )
         bare_domain = cookie_domain.lstrip(".")
-        if bare_domain in {"localhost", "vercel.app", "onrender.com"} or "." not in bare_domain:
+        public_suffixes = {
+            "localhost",
+            "vercel.app",
+            "onrender.com",
+            "onslate.com",
+            "onslate.in",
+            "onslate.eu",
+            "onslate.au",
+            "onslate.ca",
+            "catalystappsail.com",
+            "catalystappsail.in",
+            "catalystappsail.eu",
+            "catalystappsail.au",
+            "catalystappsail.ca",
+        }
+        if bare_domain in public_suffixes or "." not in bare_domain:
             raise ConfigurationError(
-                "AUTH_COOKIE_DOMAIN cannot target localhost or a public suffix such as vercel.app or onrender.com."
+                "AUTH_COOKIE_DOMAIN cannot target localhost or a public suffix such as onslate.in, catalystappsail.in, vercel.app, or onrender.com."
             )
         from urllib.parse import urlparse
 
         origin_hosts = {urlparse(origin).hostname or "" for origin in origins}
         if not any(h == bare_domain or h.endswith(f".{bare_domain}") for h in origin_hosts):
             raise ConfigurationError(
-                "AUTH_COOKIE_DOMAIN must share a parent domain with CORS_ALLOWED_ORIGINS (leave empty for separate *.vercel.app / *.onrender.com origins with AUTH_COOKIE_SAMESITE=none)."
+                "AUTH_COOKIE_DOMAIN must share a parent domain with CORS_ALLOWED_ORIGINS (leave empty for separate *.onslate.in / *.catalystappsail.in origins with AUTH_COOKIE_SAMESITE=none)."
             )
 
     raw_samesite = (cfg.auth_cookie_samesite or cfg.session_cookie_samesite or "lax").strip().lower()
@@ -256,5 +311,3 @@ def validate_production_config(settings: Optional[Settings] = None) -> None:
         raise ConfigurationError(
             "AUTH_COOKIE_SAMESITE must be one of: lax, strict, none."
         )
-
-

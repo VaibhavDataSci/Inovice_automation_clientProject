@@ -18,8 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional, Set
 
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from backend.app.orm_compat import IntegrityError, Session
 
 from backend.app.config import Settings, get_settings
 from backend.app.models.store import Store, SyntheticMobileAllocation

@@ -1,11 +1,11 @@
 from fastapi import APIRouter, Depends, status
 from fastapi.responses import JSONResponse
-from sqlalchemy import text
-from sqlalchemy.orm import Session
+
 from backend.app.config import get_settings
 from backend.app.database import get_db
-from backend.app.services.storage import get_storage_service
+from backend.app.orm_compat import Session, text
 from backend.app.schemas.health import HealthResponse, StorageHealthInfo
+from backend.app.services.storage import get_storage_service
 
 router = APIRouter(tags=["Health"])
 
@@ -14,7 +14,7 @@ router = APIRouter(tags=["Health"])
 def check_health(db: Session = Depends(get_db)):
     settings = get_settings()
 
-    # 1. Check Database Connectivity
+    # 1. Check Database Connectivity (SQLite or Catalyst Data Store)
     db_status = "connected"
     try:
         db.execute(text("SELECT 1"))
@@ -45,4 +45,3 @@ def check_health(db: Session = Depends(get_db)):
 
     status_code = status.HTTP_200_OK if overall_status == "healthy" else status.HTTP_503_SERVICE_UNAVAILABLE
     return JSONResponse(status_code=status_code, content=response_data.model_dump(mode="json"))
-

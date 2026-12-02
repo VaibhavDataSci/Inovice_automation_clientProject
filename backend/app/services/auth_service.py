@@ -13,7 +13,7 @@ from typing import Deque, Dict, List, Optional, Tuple
 
 from argon2 import PasswordHasher, Type
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
-from sqlalchemy.orm import Session
+from backend.app.orm_compat import Session
 
 from backend.app.config import Settings, get_settings
 from backend.app.models.auth import (

@@ -2,7 +2,7 @@
 
 import logging
 from typing import Optional
-from sqlalchemy.orm import Session
+from backend.app.orm_compat import Session
 from fastapi import HTTPException
 
 from backend.app.models.invoice import Invoice

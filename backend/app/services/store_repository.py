@@ -15,7 +15,7 @@ from difflib import SequenceMatcher
 from datetime import datetime, timezone
 from typing import Optional, Dict, List, Any
 
-from sqlalchemy.orm import Session
+from backend.app.orm_compat import Session
 
 from backend.app.models.invoice import Invoice
 from backend.app.models.store import Store, StoreInvoiceLink
