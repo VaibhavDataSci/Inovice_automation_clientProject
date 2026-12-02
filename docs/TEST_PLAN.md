@@ -226,3 +226,15 @@ Krishna Woodlam; Krishna Enterprises; Shree Vari Enterprises; Raj Engineers & Su
 - **Production Config & SQLite Refusal**: Verifies `APP_ENV=production` rejects missing/default `DATABASE_URL` fallback, rejects explicit `sqlite:///...` URLs on subprocess import without creating `.db` files, rejects `STORAGE_BACKEND=local`, rejects short `AUTH_SECRET_KEY`, rejects wildcard/missing `CORS_ALLOWED_ORIGINS`, and accepts complete valid production configuration.
 - **Security & Reliability Controls**: Verifies HTTP security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy`, `Permissions-Policy`, `Cache-Control: no-store` on `/api/auth/*`), automatic disabling of `/docs`, `/redoc`, and `/openapi.json` in production, early-abort bounded upload chunking (`_read_upload_bounded`), and Tesseract per-page timeout + concurrency semaphore enforcement.
 - **CI/Render Configs & Complete Post-Edit Suite**: Validated `render.yaml` and `.github/workflows/ci.yml` YAML/job schemas; verified Docker container non-root `appuser`, Tesseract 5.5.0 (`eng`), excluded files, `/api/health`, live PostgreSQL 16 Alembic upgrade/downgrade/upgrade/check (`0001`), **309 passed, 0 failed, 0 skipped** across the full pytest suite (SQLite + PostgreSQL 16 combined), frontend `typecheck` / `lint` / `build` / `npm audit` (0 high vulnerabilities), and `data/app.db` untouched.
+
+
+---
+
+## Cross-Origin Frontend & Backend Integration Verification (Phase 5)
+- **Backend Cross-Origin & Security Suite (`tests/test_phase5_cross_origin.py`)**:
+  - Verifies `AUTH_COOKIE_DOMAIN` set on `login`, `get_me`, and `logout` cookies (`Domain=.example.com`); verifies `validate_production_config()` rejects `.onrender.com`/`.vercel.app` public suffixes, scheme/port in domain, CORS parent-domain mismatch, invalid `SameSite`, and `SameSite=none` without `Secure=true`.
+  - Verifies credentialed CORS preflight & `Access-Control-Allow-Credentials`, CSRF enforcement (`403` without `X-CSRF-Token`), authenticated PDF streaming, 29-column Product `.xlsx` download, 18-column Store `.xlsx` download, and `401` blocking after logout across origins.
+  - Verifies PII redaction in `caplog` (no user email, supplier name, GSTIN, or invoice number emitted).
+- **Frontend Unit Tests (`frontend/tests/api.test.ts`, Node `--experimental-strip-types --test`)**:
+  - **7 passed, 0 failed**: covers `resolveApiUrl` (dev proxy vs `VITE_API_BASE_URL`, `/api/api` dedupe, missing prod config safety), CSRF + `credentials: 'include'` injection, `fetchAuthenticatedBlobUrl` (PDF/Excel Blob + `401` expiry + HTML misroute guard), `downloadAuthenticatedFile` (`URL.revokeObjectURL` cleanup), and `frontend/vercel.json` validation.
+- **Full Combined Post-Edit Suite**: **313 passed, 0 failed, 0 skipped** in `65.09s` (SQLite + live Compose PostgreSQL 16), plus frontend `typecheck`, `lint`, `test`, `build` (`1.38s`), and `npm audit --omit=dev --audit-level=high` (`0` vulnerabilities).

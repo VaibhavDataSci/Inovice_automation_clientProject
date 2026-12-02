@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "skills": {
+    "catalyst-appsail": {
+      "source": "catalystbyzoho/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/catalyst-appsail/SKILL.md",
+      "computedHash": "f3ddec24e69cf7e901caed99e9d8b349090e30cee1a833cef59d15798424e15d"
+    },
+    "catalyst-authentication": {
+      "source": "catalystbyzoho/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/catalyst-authentication/SKILL.md",
+      "computedHash": "e9655a73364c02d186be7089beb8e6e5e017138bca2a28bf5a73385ccb12dc6b"
+    },
+    "catalyst-basics": {
+      "source": "catalystbyzoho/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/catalyst-basics/SKILL.md",
+      "computedHash": "08f71fd0173aacc25f8d037b701ec8460eb813bbfbd7eaca31eaaebef91fe832"
+    },
+    "catalyst-by-zoho": {
+      "source": "catalystbyzoho/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/catalyst-by-zoho/SKILL.md",
+      "computedHash": "d2d837e0a866e4fd7aa576b4fcec0d910fc281b7aa347afb8e2c20ea719b612f"
+    },
+    "catalyst-cache": {
+      "source": "catalystbyzoho/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/catalyst-cache/SKILL.md",
+      "computedHash": "9a2a4b627b54fa29559d0ceae440d6be5a65998b787c0570d11d22eb0d39afd0"
+    },
+    "catalyst-datastore": {
+      "source": "catalystbyzoho/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/catalyst-datastore/SKILL.md",
+      "computedHash": "a54800b6b03703fcf6b5b90f6f92ec72b9a86ac3cc86c41822b31845dce79e6a"
+    },
+    "catalyst-datastreams": {
+      "source": "catalystbyzoho/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/catalyst-datastreams/SKILL.md",
+      "computedHash": "8e9b4637083b5a023f502d556bf9509780f7c581e069153bc23063b56df777ef"
+    },
+    "catalyst-functions": {
+      "source": "catalystbyzoho/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/catalyst-functions/SKILL.md",
+      "computedHash": "976082c46bc78063db23accc8b6189f19fd5ad8e4bf58699a61928f09baa34ad"
+    },
+    "catalyst-job-scheduling": {
+      "source": "catalystbyzoho/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/catalyst-job-scheduling/SKILL.md",
+      "computedHash": "4276af5b1eea0ff2fd309d24f174c817d2b6a7d3f5357fabd331386b2c5b96d5"
+    },
+    "catalyst-nosql": {
+      "source": "catalystbyzoho/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/catalyst-nosql/SKILL.md",
+      "computedHash": "cea42fcf4f554ad407446d4e713ff06ca0677545072a9ab04f20ebb3d17033fd"
+    },
+    "catalyst-pricing": {
+      "source": "catalystbyzoho/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/catalyst-pricing/SKILL.md",
+      "computedHash": "9c36fda5ade05e0400b2f73cf2f0fb4ab3cd024c84fe615998c822d079279c1a"
+    },
+    "catalyst-quickml": {
+      "source": "catalystbyzoho/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/catalyst-quickml/SKILL.md",
+      "computedHash": "f1a8837a01e3c7741d4576a84a85426f93de64043e432ebeb11416961fd63ccb"
+    },
+    "catalyst-sdk": {
+      "source": "catalystbyzoho/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/catalyst-sdk/SKILL.md",
+      "computedHash": "d38c6b63ae346f74a8db53d5b2869d1c4cdd179a8ecebef8c9c7429352391860"
+    },
+    "catalyst-signals": {
+      "source": "catalystbyzoho/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/catalyst-signals/SKILL.md",
+      "computedHash": "2a264f6496349629d2bd072b9adadf6f95500241cbad055ddf54cea7411561db"
+    },
+    "catalyst-slate": {
+      "source": "catalystbyzoho/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/catalyst-slate/SKILL.md",
+      "computedHash": "c79cb12b6427ae42dc21e88fb442439303c8c5f9aae3cc850adbca58ba4a2c8c"
+    },
+    "catalyst-smartbrowz": {
+      "source": "catalystbyzoho/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/catalyst-smartbrowz/SKILL.md",
+      "computedHash": "60e8ad04bddceef47c6e7dd8875b3b5637bb3a2fa3d2a212910fdce0370837e5"
+    },
+    "catalyst-stratus": {
+      "source": "catalystbyzoho/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/catalyst-stratus/SKILL.md",
+      "computedHash": "69f4e75fd1839c6bfebca1741f7215e8c96dbfd8535a89b55cd194eaf47b4df5"
+    },
+    "catalyst-zia": {
+      "source": "catalystbyzoho/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/catalyst-zia/SKILL.md",
+      "computedHash": "e3de1b6af8548974995a1b3c08d77c695af8a6daaa1b6a7a1145d28f9b63b3ae"
+    },
+    "catalyst-zoho-mcp": {
+      "source": "catalystbyzoho/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/catalyst-zoho-mcp/SKILL.md",
+      "computedHash": "e853ec5e1524054b751a2737d92fbe6e2a25f043ec44f3b05337da9be062c681"
+    }
+  }
+}

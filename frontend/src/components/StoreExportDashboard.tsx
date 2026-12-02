@@ -20,7 +20,7 @@ import {
   StoreExportBatchResponse,
   StoreExportGenerateRequest,
 } from '../types';
-import { apiFetch } from '../utils/api';
+import { apiFetch, downloadAuthenticatedFile } from '../utils/api';
 
 interface StoreExportDashboardProps {
   dataVersion?: number;
@@ -48,6 +48,19 @@ export default function StoreExportDashboard({
   // History state
   const [history, setHistory] = useState<StoreExportBatchResponse[]>([]);
   const [historyLoading, setHistoryLoading] = useState<boolean>(false);
+  const [downloadingBatchId, setDownloadingBatchId] = useState<string | null>(null);
+
+  const handleDownloadStoreBatch = async (batch: StoreExportBatchResponse) => {
+    setDownloadingBatchId(batch.id);
+    setErrorMessage(null);
+    try {
+      await downloadAuthenticatedFile(batch.download_url, batch.filename);
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : 'Download failed');
+    } finally {
+      setDownloadingBatchId(null);
+    }
+  };
 
   // -------------------------------------------------------------------------
   // Load Preview
@@ -192,21 +205,19 @@ export default function StoreExportDashboard({
           <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-100">
             <button
               onClick={() => setActiveTab('export')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition ${
-                activeTab === 'export'
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition ${activeTab === 'export'
                   ? 'bg-white text-indigo-700 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
-              }`}
+                }`}
             >
               Export Workbook
             </button>
             <button
               onClick={() => setActiveTab('history')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition flex items-center gap-1.5 ${
-                activeTab === 'history'
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition flex items-center gap-1.5 ${activeTab === 'history'
                   ? 'bg-white text-indigo-700 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
-              }`}
+                }`}
             >
               <History className="w-3.5 h-3.5" />
               Batch History
@@ -264,12 +275,14 @@ export default function StoreExportDashboard({
               </p>
             </div>
           </div>
-          <a
-            href={latestBatch.download_url}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-700 text-white font-bold hover:bg-emerald-800 transition shadow-sm text-xs flex-shrink-0"
+          <button
+            type="button"
+            onClick={() => handleDownloadStoreBatch(latestBatch)}
+            disabled={downloadingBatchId === latestBatch.id}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-700 text-white font-bold hover:bg-emerald-800 disabled:opacity-60 transition shadow-sm text-xs flex-shrink-0"
           >
-            <Download className="w-4 h-4" /> Download .xlsx
-          </a>
+            <Download className="w-4 h-4" /> {downloadingBatchId === latestBatch.id ? 'Downloading...' : 'Download .xlsx'}
+          </button>
         </div>
       )}
 
@@ -393,9 +406,8 @@ export default function StoreExportDashboard({
                       return (
                         <tr
                           key={item.store_id}
-                          className={`hover:bg-slate-50/70 transition ${
-                            !item.is_eligible ? 'bg-slate-50/40 opacity-80' : ''
-                          }`}
+                          className={`hover:bg-slate-50/70 transition ${!item.is_eligible ? 'bg-slate-50/40 opacity-80' : ''
+                            }`}
                         >
                           {/* Selection Checkbox */}
                           <td className="p-3 text-center">
@@ -566,12 +578,14 @@ export default function StoreExportDashboard({
                         </td>
                         <td className="p-3 text-slate-600">{batch.exported_by || 'Operator'}</td>
                         <td className="p-3 text-right">
-                          <a
-                            href={batch.download_url}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 font-bold hover:bg-indigo-100 transition shadow-2xs"
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadStoreBatch(batch)}
+                            disabled={downloadingBatchId === batch.id}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 font-bold hover:bg-indigo-100 disabled:opacity-60 transition shadow-2xs"
                           >
-                            <Download className="w-3.5 h-3.5" /> Download
-                          </a>
+                            <Download className="w-3.5 h-3.5" /> {downloadingBatchId === batch.id ? 'Downloading...' : 'Download'}
+                          </button>
                         </td>
                       </tr>
                     ))}

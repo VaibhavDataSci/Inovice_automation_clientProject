@@ -20,7 +20,7 @@ import {
 import { Invoice, ProductRow, ProductRowUpdate, ReviewSummaryResponse } from '../types';
 import ExpandedProductEditor from './ExpandedProductEditor';
 import { computeWorkingPricing } from '../utils/pricing';
-import { apiFetch } from '../utils/api';
+import { apiFetch, fetchAuthenticatedBlobUrl, openAuthenticatedPdfInNewTab } from '../utils/api';
 
 interface ReviewWorkspaceProps {
   invoice: Invoice;
@@ -42,6 +42,43 @@ export default function ReviewWorkspace({
   // PDF Viewer State
   const [currentPage, setCurrentPage] = useState<number>(1);
   const totalPages = invoice.page_count || 1;
+  const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
+  const [pdfLoading, setPdfLoading] = useState<boolean>(true);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let activeBlobUrl: string | null = null;
+    setPdfLoading(true);
+    setPdfError(null);
+    setPdfBlobUrl(null);
+
+    fetchAuthenticatedBlobUrl(`/api/invoices/${invoice.id}/file`, { signal: controller.signal })
+      .then(({ blobUrl }) => {
+        if (controller.signal.aborted) {
+          URL.revokeObjectURL(blobUrl);
+          return;
+        }
+        activeBlobUrl = blobUrl;
+        setPdfBlobUrl(blobUrl);
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        setPdfError(err instanceof Error ? err.message : 'Unable to load invoice PDF.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setPdfLoading(false);
+        }
+      });
+
+    return () => {
+      controller.abort();
+      if (activeBlobUrl) {
+        URL.revokeObjectURL(activeBlobUrl);
+      }
+    };
+  }, [invoice.id]);
 
   // Row edit state (rowId -> partial edit values)
   const [editStates, setEditStates] = useState<Record<string, ProductRowUpdate>>({});
@@ -487,8 +524,8 @@ export default function ReviewWorkspace({
             <button
               onClick={handleMarkInvoiceReviewed}
               className={`inline-flex items-center px-3.5 py-1.5 text-xs font-semibold rounded-lg shadow-xs transition ${summary?.all_approved
-                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                  : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                : 'bg-indigo-600 hover:bg-indigo-700 text-white'
                 }`}
             >
               <Check className="w-3.5 h-3.5 mr-1.5" />
@@ -510,8 +547,8 @@ export default function ReviewWorkspace({
       {bannerMessage && (
         <div
           className={`px-6 py-2 text-xs flex items-center justify-between border-b ${bannerMessage.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-rose-50 border-rose-200 text-rose-800'
+            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            : 'bg-rose-50 border-rose-200 text-rose-800'
             }`}
         >
           <span>{bannerMessage.text}</span>
@@ -560,26 +597,46 @@ export default function ReviewWorkspace({
 
               <div className="h-4 w-px bg-slate-600 mx-1" />
 
-              <a
-                href={`/api/invoices/${invoice.id}/file`}
-                target="_blank"
-                rel="noreferrer"
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await openAuthenticatedPdfInNewTab(`/api/invoices/${invoice.id}/file`);
+                  } catch (err: unknown) {
+                    setBannerMessage({
+                      type: 'error',
+                      text: err instanceof Error ? err.message : 'Failed to open invoice PDF.',
+                    });
+                  }
+                }}
                 className="inline-flex items-center px-2 py-1 text-2xs bg-slate-700 hover:bg-slate-600 rounded text-slate-200 transition"
               >
                 <ExternalLink className="w-3 h-3 mr-1" />
                 Pop Out
-              </a>
+              </button>
             </div>
           </div>
 
-          {/* Embedded PDF iframe */}
-          <div className="flex-1 bg-slate-900 relative">
-            <iframe
-              key={`pdf-frame-${currentPage}`}
-              src={`/api/invoices/${invoice.id}/file#page=${currentPage}&toolbar=0&navpanes=0`}
-              className="w-full h-full border-0"
-              title="Original Supplier PDF"
-            />
+          {/* Embedded PDF iframe via authenticated Blob URL */}
+          <div className="flex-1 bg-slate-900 relative flex items-center justify-center">
+            {pdfLoading ? (
+              <div className="flex flex-col items-center space-y-2 text-slate-300 text-xs">
+                <div className="w-6 h-6 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
+                <span>Loading authenticated PDF preview...</span>
+              </div>
+            ) : pdfError || !pdfBlobUrl ? (
+              <div className="p-6 text-center text-xs text-rose-300 max-w-xs space-y-2">
+                <p className="font-semibold">Unable to display PDF preview</p>
+                <p>{pdfError || 'PDF stream unavailable.'}</p>
+              </div>
+            ) : (
+              <iframe
+                key={`pdf-frame-${currentPage}`}
+                src={`${pdfBlobUrl}#page=${currentPage}&toolbar=0&navpanes=0`}
+                className="w-full h-full border-0"
+                title="Original Supplier PDF"
+              />
+            )}
           </div>
         </div>
 
@@ -800,11 +857,10 @@ export default function ReviewWorkspace({
                               disabled={isApproved}
                               onChange={(e) => handleFieldChange(row.id, 'purchase_price', e.target.value ? parseFloat(e.target.value) : null)}
                               title={breakdownNote || 'GST-inclusive unit Purchase Price'}
-                              className={`w-full px-2 py-1 rounded text-xs border text-right font-mono font-semibold ${
-                                isPricingUncertain && (curPurchasePrice === null || curPurchasePrice === undefined)
+                              className={`w-full px-2 py-1 rounded text-xs border text-right font-mono font-semibold ${isPricingUncertain && (curPurchasePrice === null || curPurchasePrice === undefined)
                                   ? 'border-amber-400 bg-amber-50 text-amber-900 focus:border-amber-500'
                                   : getFieldIndicator(curPurchasePrice)
-                              }`}
+                                }`}
                             />
                             <div className="flex items-center justify-end gap-1 text-[9px]">
                               {workingPricing.purchasePriceSource === 'manual' ? (

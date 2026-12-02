@@ -539,3 +539,21 @@ def validate_store_record(store: Store) -> Dict[str, Any]:
   - **Cloudflare R2**: Standard tier (`STORAGE_BACKEND=r2`); Class A/B operation monthly free allowances and storage GB limits must be checked on Cloudflare billing prior to client onboarding (egress via backend proxy avoids R2 public bandwidth fees, though backend outbound bandwidth still applies).
   - **Vercel**: Verify Hobby vs Pro commercial-use licensing terms and bandwidth limits for client business hosting before deploying Phase 5.
   - **GitHub Actions**: Public vs private repository free CI minutes quota (Linux runners) must be checked against PR frequency.
+
+---
+
+## 23. Cross-Origin Vercel Frontend & Blob Media Architecture (Phase 5)
+
+- **Configurable Backend Base URL (`frontend/src/utils/api.ts`, `frontend/src/vite-env.d.ts`, `frontend/.env.example`)**:
+  - `resolveApiUrl()` reads `VITE_API_BASE_URL` cleanly in production (stripping trailing `/` and trailing `/api`, rejecting malformed URLs via `normalizeApiBaseUrl()`, and deduping `/api/api/...`) while preserving empty-base relative `/api/...` URLs for local Vite proxy development.
+  - `App.tsx` session restoration (`/api/auth/me`) uses `resolveApiUrl()` with `credentials: 'include'`.
+- **Cross-Origin Session Cookies, CSRF & CORS (`backend/app/config.py`, `backend/app/api/routes/auth.py`, `backend/app/main.py`)**:
+  - `_set_auth_cookies()`, `_clear_auth_cookies()`, and `get_me()` pass `domain=settings.effective_cookie_domain` (`AUTH_COOKIE_DOMAIN`), enabling seamless cookie sharing across custom subdomains (`https://app.example.com` ↔ `https://api.example.com` with `AUTH_COOKIE_DOMAIN=.example.com`, `AUTH_COOKIE_SAMESITE=lax`, `AUTH_COOKIE_SECURE=true`) and host-only cross-site staging (`AUTH_COOKIE_DOMAIN` unset + `AUTH_COOKIE_SAMESITE=none`, `AUTH_COOKIE_SECURE=true`).
+  - `validate_production_config()` rejects incompatible cookie settings: schemes/ports/whitespace in `AUTH_COOKIE_DOMAIN`, public suffixes (`.vercel.app`, `.onrender.com`, `localhost`), `AUTH_COOKIE_DOMAIN` mismatched against `CORS_ALLOWED_ORIGINS`, `AUTH_COOKIE_SAMESITE=none` without `AUTH_COOKIE_SECURE=true`, and invalid `SameSite` strings.
+  - `CORSMiddleware` exposes `Content-Disposition` and `Content-Length` headers (`expose_headers`) for cross-origin Blob file downloads.
+- **Authenticated Blob Previews & Downloads (`frontend/src/utils/api.ts` & UI components)**:
+  - `fetchAuthenticatedBlobUrl()`, `downloadAuthenticatedFile()`, and `openAuthenticatedPdfInNewTab()` replace all direct relative `<a href="/api/...">` and `<iframe src="/api/...">` usages across `ReviewWorkspace.tsx`, `ExpandedProductEditor.tsx`, `InvoiceList.tsx`, `StoreWorkspace.tsx`, `ExportDashboard.tsx`, and `StoreExportDashboard.tsx`.
+  - All protected PDF previews and Excel `.xlsx` downloads send `credentials: 'include'`, handle `401` expiry via `unauthorizedHandler`, detect HTML misrouting early, and revoke Blob object URLs on unmount/download completion to avoid memory leaks while keeping Cloudflare R2 buckets strictly private.
+- **Vercel SPA Configuration & Log Hygiene (`frontend/vercel.json`, backend services)**:
+  - `frontend/vercel.json` configures SPA rewrites (`/(.*) -> /index.html`) and security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`).
+  - Log messages in `store_repository.py`, `store_excel_exporter.py`, `auth_service.py`, and `extraction_service.py` emit internal UUIDs and exception types instead of supplier names, GSTINs, invoice numbers, user emails, or full raw exception tracebacks.

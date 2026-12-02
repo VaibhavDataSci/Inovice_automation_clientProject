@@ -17,7 +17,7 @@ import {
   ExportPreviewResponse,
   ExportBatchResponse,
 } from '../types';
-import { apiFetch } from '../utils/api';
+import { apiFetch, downloadAuthenticatedFile } from '../utils/api';
 
 interface ExportDashboardProps {
   invoices: Invoice[];
@@ -46,6 +46,19 @@ export default function ExportDashboard({
   // Export History State
   const [history, setHistory] = useState<ExportBatchResponse[]>([]);
   const [activeTab, setActiveTab] = useState<'export' | 'history'>('export');
+  const [downloadingBatchId, setDownloadingBatchId] = useState<string | null>(null);
+
+  const handleDownloadBatch = async (batch: ExportBatchResponse) => {
+    setDownloadingBatchId(batch.id);
+    setErrorMessage(null);
+    try {
+      await downloadAuthenticatedFile(batch.download_url, batch.filename);
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : 'Download failed');
+    } finally {
+      setDownloadingBatchId(null);
+    }
+  };
 
   // Load export history
   const fetchHistory = useCallback(async () => {
@@ -164,13 +177,8 @@ export default function ExportDashboard({
       setLatestBatch(batch);
       fetchHistory();
 
-      // Trigger auto-download
-      const dlLink = document.createElement('a');
-      dlLink.href = batch.download_url;
-      dlLink.download = batch.filename;
-      document.body.appendChild(dlLink);
-      dlLink.click();
-      document.body.removeChild(dlLink);
+      // Trigger authenticated Blob auto-download
+      await downloadAuthenticatedFile(batch.download_url, batch.filename);
     } catch (err: any) {
       setErrorMessage(err.message || 'Export failed');
     } finally {
@@ -199,21 +207,19 @@ export default function ExportDashboard({
         <div className="flex items-center space-x-2 bg-slate-100 p-1 rounded-lg">
           <button
             onClick={() => setActiveTab('export')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition ${
-              activeTab === 'export'
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition ${activeTab === 'export'
                 ? 'bg-white text-slate-900 shadow-2xs'
                 : 'text-slate-600 hover:text-slate-900'
-            }`}
+              }`}
           >
             Export Workbook
           </button>
           <button
             onClick={() => setActiveTab('history')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition flex items-center ${
-              activeTab === 'history'
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition flex items-center ${activeTab === 'history'
                 ? 'bg-white text-slate-900 shadow-2xs'
                 : 'text-slate-600 hover:text-slate-900'
-            }`}
+              }`}
           >
             <History className="w-3.5 h-3.5 mr-1 text-slate-500" />
             Export History ({history.length})
@@ -236,14 +242,15 @@ export default function ExportDashboard({
             </div>
           </div>
 
-          <a
-            href={latestBatch.download_url}
-            download={latestBatch.filename}
-            className="inline-flex items-center px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow-xs transition"
+          <button
+            type="button"
+            onClick={() => handleDownloadBatch(latestBatch)}
+            disabled={downloadingBatchId === latestBatch.id}
+            className="inline-flex items-center px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-lg text-xs font-bold shadow-xs transition"
           >
             <Download className="w-4 h-4 mr-1.5" />
-            Download .xlsx
-          </a>
+            {downloadingBatchId === latestBatch.id ? 'Downloading...' : 'Download .xlsx'}
+          </button>
         </div>
       )}
 
@@ -304,11 +311,10 @@ export default function ExportDashboard({
                     <div
                       key={inv.id}
                       onClick={() => handleToggleInvoice(inv.id)}
-                      className={`p-3.5 rounded-xl border transition cursor-pointer flex items-center justify-between ${
-                        isSelected
+                      className={`p-3.5 rounded-xl border transition cursor-pointer flex items-center justify-between ${isSelected
                           ? 'bg-indigo-50/40 border-indigo-200'
                           : 'bg-white border-slate-200 hover:bg-slate-50'
-                      }`}
+                        }`}
                     >
                       <div className="flex items-center space-x-3">
                         <button
@@ -340,11 +346,10 @@ export default function ExportDashboard({
 
                       <div className="flex items-center space-x-3">
                         <span
-                          className={`text-2xs px-2.5 py-1 rounded-full font-semibold border ${
-                            inv.processing_status === 'verified'
+                          className={`text-2xs px-2.5 py-1 rounded-full font-semibold border ${inv.processing_status === 'verified'
                               ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                               : 'bg-amber-50 text-amber-700 border-amber-200'
-                          }`}
+                            }`}
                         >
                           {inv.processing_status === 'verified' ? 'Verified' : 'Needs Review'}
                         </span>
@@ -526,14 +531,15 @@ export default function ExportDashboard({
                     </div>
                   </div>
 
-                  <a
-                    href={batch.download_url}
-                    download={batch.filename}
-                    className="inline-flex items-center px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold border border-slate-200 transition"
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadBatch(batch)}
+                    disabled={downloadingBatchId === batch.id}
+                    className="inline-flex items-center px-3 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-700 rounded-lg text-xs font-semibold border border-slate-200 transition"
                   >
                     <Download className="w-3.5 h-3.5 mr-1" />
-                    Download
-                  </a>
+                    {downloadingBatchId === batch.id ? 'Downloading...' : 'Download'}
+                  </button>
                 </div>
               ))}
             </div>

@@ -20,7 +20,7 @@ import StoreWorkspace from './components/StoreWorkspace';
 import LoginPage from './components/LoginPage';
 import { ChangePasswordModal, AdminUsersModal } from './components/AccountAndUsersModals';
 import { Invoice, InvoiceListResponse, HealthStatus, AuthUser, AuthSessionResponse } from './types';
-import { apiFetch, setMemoryCsrfToken, setUnauthorizedHandler } from './utils/api';
+import { apiFetch, resolveApiUrl, setMemoryCsrfToken, setUnauthorizedHandler } from './utils/api';
 
 type ActiveTab = 'products' | 'stores';
 
@@ -58,7 +58,7 @@ export default function App() {
     const restoreSession = async () => {
       setAuthChecking(true);
       try {
-        const res = await fetch('/api/auth/me', { credentials: 'include' });
+        const res = await fetch(resolveApiUrl('/api/auth/me'), { credentials: 'include' });
         if (res.ok) {
           const data: AuthSessionResponse = await res.json();
           setMemoryCsrfToken(data.csrf_token);
@@ -282,8 +282,8 @@ export default function App() {
                     {healthLoading
                       ? 'Connecting to application services...'
                       : health?.status === 'healthy'
-                      ? 'All systems operational. Ready to process invoices.'
-                      : healthError || 'Unable to connect. Please check that the application is running.'}
+                        ? 'All systems operational. Ready to process invoices.'
+                        : healthError || 'Unable to connect. Please check that the application is running.'}
                   </p>
                 </div>
               </div>
@@ -327,22 +327,20 @@ export default function App() {
             <div className="flex border-b border-slate-100">
               <button
                 onClick={() => setActiveTab('products')}
-                className={`flex items-center gap-2 px-5 py-3 text-sm font-medium border-b-2 transition ${
-                  activeTab === 'products'
+                className={`flex items-center gap-2 px-5 py-3 text-sm font-medium border-b-2 transition ${activeTab === 'products'
                     ? 'border-emerald-600 text-emerald-700 bg-emerald-50'
                     : 'border-transparent text-slate-500 hover:text-slate-700 hover:bg-slate-50'
-                }`}
+                  }`}
               >
                 <Package className="w-4 h-4" />
                 Product Details
               </button>
               <button
                 onClick={() => setActiveTab('stores')}
-                className={`flex items-center gap-2 px-5 py-3 text-sm font-medium border-b-2 transition ${
-                  activeTab === 'stores'
+                className={`flex items-center gap-2 px-5 py-3 text-sm font-medium border-b-2 transition ${activeTab === 'stores'
                     ? 'border-indigo-600 text-indigo-700 bg-indigo-50'
                     : 'border-transparent text-slate-500 hover:text-slate-700 hover:bg-slate-50'
-                }`}
+                  }`}
               >
                 <Building2 className="w-4 h-4" />
                 Store Details

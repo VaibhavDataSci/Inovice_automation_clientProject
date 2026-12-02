@@ -120,6 +120,7 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type", "X-CSRF-Token", "Accept", "Origin"],
+        expose_headers=["Content-Disposition", "Content-Length"],
     )
 
     # Public routes (health + authentication endpoints)

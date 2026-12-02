@@ -190,10 +190,9 @@ class StoreRepository:
                         else:
                             # Suspected duplicate — create new, flag
                             logger.info(
-                                "Suspected duplicate: '%s' (%.0f%% similar to '%s')",
-                                name,
+                                "Suspected duplicate supplier candidate flagged against store %s (%.0f%% similarity)",
+                                cand.id,
                                 ratio * 100,
-                                cand.full_name,
                             )
                         # In either case: DO NOT merge automatically — create new store
                         break
@@ -229,7 +228,7 @@ class StoreRepository:
             )
             self.db.add(store)
             self.db.flush()  # Assign ID without committing
-            logger.info("Created new Store: %s (GSTIN=%s)", name, gstin)
+            logger.info("Created new Store record %s (has_gstin=%s)", store.id, bool(gstin))
         else:
             # Existing store: fill any previously-blank non-mandatory fields
             # NEVER overwrite a field that the operator has manually edited.
@@ -246,15 +245,14 @@ class StoreRepository:
                     allocate_synthetic_mobile_for_store(self.db, store)
                 else:
                     logger.warning(
-                        "Store %s (%s) has no Mobile No. and synthetic mobile range is not configured.",
+                        "Store %s has no Mobile No. and synthetic mobile range is not configured.",
                         store.id,
-                        store.full_name,
                     )
             except (SyntheticMobileConfigError, SyntheticMobileExhaustedError) as exc:
                 logger.warning(
-                    "Could not allocate synthetic mobile for Store %s during extraction: %s",
+                    "Could not allocate synthetic mobile for Store %s during extraction (%s).",
                     store.id,
-                    exc,
+                    type(exc).__name__,
                 )
 
         # --- Link this invoice to the store (idempotent) ---
@@ -292,8 +290,8 @@ class StoreRepository:
             self.db.add(link)
             self.db.flush()
             logger.info(
-                "Linked invoice %s → Store %s (inv_no=%s)",
-                invoice_id, store.id, extracted.document_no,
+                "Linked invoice %s -> Store %s (link=%s)",
+                invoice_id, store.id, link.id,
             )
         else:
             logger.info(

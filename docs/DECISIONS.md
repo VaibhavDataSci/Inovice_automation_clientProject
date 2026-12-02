@@ -344,4 +344,14 @@ Record business/technical decisions with date, rationale, alternatives, and appr
   - **Defer Physical Deletion of Local SQLite Dev/Test Layer**: Preserve `data/app.db` (`340 KB`), `data/storage/` (`6.7 MB`), `scripts/migrate_sqlite_to_postgres.py`, and temp-file SQLite unit test fixtures untouched until production PostgreSQL is deployed and verified; classify every SQLite reference for client review.
   - **Controlled Schema Migrations**: `render.yaml` executes `alembic upgrade head` strictly inside Render's single `preDeployCommand` hook rather than running migrations automatically per container instance boot.
   - **CI-Gated Native Deploys**: Use a single `.github/workflows/ci.yml` pipeline (`backend`, `docker`, `frontend`, `security`) blocking merges to `main`, paired with Render (`autoDeployTrigger: checksPass`) and Vercel's native GitHub integrations rather than duplicate custom deploy scripts.
-  - **Phase 5 Deferrals Kept Clean**: Cross-origin `AUTH_COOKIE_DOMAIN` wiring, `VITE_API_BASE_URL`, and Blob-backed frontend PDF/Excel downloads remain explicitly deferred to Phase 5.
+  - **Phase 5 Deferrals Kept Clean**: Implemented in Decision 18 below.
+
+---
+
+## Decision 18 — Cross-Origin Auth Cookies, `VITE_API_BASE_URL`, Authenticated Blob Downloads & Log Hygiene (2026-12-02)
+- **Context**: Deploying the Vite React SPA on Vercel (`https://app.example.com` or `*.vercel.app`) separately from the FastAPI Docker backend on Render (`https://api.example.com` or `*.onrender.com`) broke relative `/api/...` calls, `<iframe src>` PDF previews (`X-Frame-Options: SAMEORIGIN`), `<a href>` `.xlsx` downloads, and cookie sharing without `AUTH_COOKIE_DOMAIN`.
+- **Decisions**:
+  - Resolve backend endpoints via `resolveApiUrl()` reading `VITE_API_BASE_URL` cleanly in production while retaining local Vite `/api` proxy when unset.
+  - Wire `AUTH_COOKIE_DOMAIN` into `_set_auth_cookies()`, `_clear_auth_cookies()`, and `get_me()`, validate cookie/CORS parent-domain & `SameSite` compatibility at startup, and expose `Content-Disposition` / `Content-Length` via CORS.
+  - Replace all direct `/api/...` PDF iframes and `.xlsx` download links with `fetchAuthenticatedBlobUrl()`, `downloadAuthenticatedFile()`, and `openAuthenticatedPdfInNewTab()` using `credentials: 'include'` + `URL.revokeObjectURL()` cleanup, preserving private R2 buckets and `localStorage`-free auth.
+  - Strip supplier names, GSTINs, invoice numbers, and user emails from backend operational logs in favor of internal UUIDs and exception class names.

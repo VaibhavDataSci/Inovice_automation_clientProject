@@ -426,7 +426,7 @@ def create_user(
     db.add(user)
     db.commit()
     db.refresh(user)
-    logger.info("Created user %s with role %s", user.email, user.role)
+    logger.info("Created user %s with role %s", user.id, user.role)
     return user
 
 
@@ -484,7 +484,7 @@ def set_user_active_status(
 
     db.commit()
     db.refresh(user)
-    logger.info("Set user %s is_active=%s by %s", user.email, user.is_active, acting_user_id)
+    logger.info("Updated user %s is_active=%s by %s", user.id, user.is_active, acting_user_id)
     return user
 
 
@@ -514,7 +514,7 @@ def change_password(
     db.commit()
     revoke_all_user_sessions(db, user.id, except_session_id=current_session_id)
     db.refresh(user)
-    logger.info("Password changed for user %s", user.email)
+    logger.info("Password changed for user %s", user.id)
     return user
 
 
@@ -540,7 +540,7 @@ def admin_reset_password(
     db.commit()
     revoke_all_user_sessions(db, user.id)
     db.refresh(user)
-    logger.info("Admin reset password for user %s", user.email)
+    logger.info("Admin reset password for user %s", user.id)
     return user
 
 
@@ -578,7 +578,7 @@ def create_password_reset_token(
     )
     db.add(record)
     db.commit()
-    logger.info("Issued single-use reset token for %s by admin %s", user.email, admin_user_id)
+    logger.info("Issued single-use reset token for user %s by admin %s", user.id, admin_user_id)
     return user, raw_token, expires_at
 
 
@@ -643,7 +643,7 @@ def confirm_password_reset(
     revoke_all_user_sessions(db, user.id)
     _rate_limiter.reset(rate_key)
     db.refresh(user)
-    logger.info("Password reset confirmed via token for user %s", user.email)
+    logger.info("Password reset confirmed via token for user %s", user.id)
     return user
 
 

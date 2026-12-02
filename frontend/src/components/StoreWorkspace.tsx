@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import { Store, StoreListResponse, StoreUpdate, StoreInvoiceLink } from '../types';
 import StoreExportDashboard from './StoreExportDashboard';
-import { apiFetch } from '../utils/api';
+import { apiFetch, openAuthenticatedPdfInNewTab } from '../utils/api';
 
 // ---------------------------------------------------------------------------
 // Constants & Validation Rules
@@ -786,11 +786,10 @@ function StoreDetailPanel({
               {distinctInvoiceGroups.map((grp) => (
                 <div
                   key={grp.key}
-                  className={`flex items-center justify-between p-3 rounded-lg border text-xs gap-3 transition ${
-                    grp.is_primary
+                  className={`flex items-center justify-between p-3 rounded-lg border text-xs gap-3 transition ${grp.is_primary
                       ? 'border-indigo-300 bg-indigo-50/50 shadow-2xs'
                       : 'border-slate-200 bg-white hover:border-slate-300'
-                  }`}
+                    }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <input
@@ -827,10 +826,15 @@ function StoreDetailPanel({
 
                   <div className="flex items-center gap-2 flex-shrink-0 flex-wrap justify-end">
                     {grp.links.length === 1 ? (
-                      <a
-                        href={`/api/invoices/${grp.links[0].invoice_id}/file`}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await openAuthenticatedPdfInNewTab(`/api/invoices/${grp.links[0].invoice_id}/file`);
+                          } catch (err: unknown) {
+                            showBanner('error', err instanceof Error ? err.message : 'Unable to open PDF.');
+                          }
+                        }}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-white border border-slate-200 text-indigo-600 hover:text-indigo-800 hover:border-indigo-200 transition text-xs font-medium shadow-2xs"
                         title={
                           grp.links[0].filename
@@ -839,14 +843,19 @@ function StoreDetailPanel({
                         }
                       >
                         <ExternalLink className="w-3.5 h-3.5" /> View PDF
-                      </a>
+                      </button>
                     ) : (
                       grp.links.map((lnk, idx) => (
-                        <a
+                        <button
                           key={lnk.id}
-                          href={`/api/invoices/${lnk.invoice_id}/file`}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await openAuthenticatedPdfInNewTab(`/api/invoices/${lnk.invoice_id}/file`);
+                            } catch (err: unknown) {
+                              showBanner('error', err instanceof Error ? err.message : 'Unable to open PDF.');
+                            }
+                          }}
                           className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white border border-slate-200 text-indigo-600 hover:text-indigo-800 hover:border-indigo-200 transition text-xs font-medium shadow-2xs"
                           title={
                             lnk.filename
@@ -856,7 +865,7 @@ function StoreDetailPanel({
                         >
                           <ExternalLink className="w-3 h-3" />
                           View PDF {lnk.filename ? `(${lnk.filename})` : `#${idx + 1}`}
-                        </a>
+                        </button>
                       ))
                     )}
                   </div>

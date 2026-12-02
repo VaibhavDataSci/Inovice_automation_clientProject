@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { Invoice, ProductRow, ProductRowUpdate } from '../types';
 import { computeWorkingPricing } from '../utils/pricing';
+import { fetchAuthenticatedBlobUrl, openAuthenticatedPdfInNewTab } from '../utils/api';
 
 interface ExpandedProductEditorProps {
   isOpen: boolean;
@@ -58,6 +59,46 @@ export default function ExpandedProductEditor({
   const [showInvoice, setShowInvoice] = useState<boolean>(true);
   const [pdfPage, setPdfPage] = useState<number>(1);
   const totalInvoicePages = invoice.page_count || 1;
+  const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
+  const [pdfLoading, setPdfLoading] = useState<boolean>(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen || !showInvoice) {
+      return;
+    }
+    const controller = new AbortController();
+    let activeBlobUrl: string | null = null;
+    setPdfLoading(true);
+    setPdfError(null);
+    setPdfBlobUrl(null);
+
+    fetchAuthenticatedBlobUrl(`/api/invoices/${invoice.id}/file`, { signal: controller.signal })
+      .then(({ blobUrl }) => {
+        if (controller.signal.aborted) {
+          URL.revokeObjectURL(blobUrl);
+          return;
+        }
+        activeBlobUrl = blobUrl;
+        setPdfBlobUrl(blobUrl);
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        setPdfError(err instanceof Error ? err.message : 'Unable to load invoice PDF.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setPdfLoading(false);
+        }
+      });
+
+    return () => {
+      controller.abort();
+      if (activeBlobUrl) {
+        URL.revokeObjectURL(activeBlobUrl);
+      }
+    };
+  }, [isOpen, showInvoice, invoice.id]);
 
   // Unsaved changes dialog state
   const [pendingTargetIndex, setPendingTargetIndex] = useState<number | null>(null);
@@ -385,16 +426,24 @@ export default function ExpandedProductEditor({
               )}
             </button>
 
-            <a
-              href={`/api/invoices/${invoice.id}/file#page=${pdfPage}`}
-              target="_blank"
-              rel="noreferrer"
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await openAuthenticatedPdfInNewTab(`/api/invoices/${invoice.id}/file`);
+                } catch (err: unknown) {
+                  setStatusMessage({
+                    type: 'error',
+                    text: err instanceof Error ? err.message : 'Failed to open invoice PDF.',
+                  });
+                }
+              }}
               className="inline-flex items-center px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg transition shadow-2xs"
               title="Open full invoice PDF in a new browser tab"
             >
               <ExternalLink className="w-3.5 h-3.5 mr-1 text-slate-500" />
               Pop Out PDF
-            </a>
+            </button>
 
             <div className="h-5 w-px bg-slate-200" />
 
@@ -470,14 +519,26 @@ export default function ExpandedProductEditor({
                 </div>
               </div>
 
-              {/* Embedded PDF iframe */}
-              <div className="flex-1 relative bg-slate-950">
-                <iframe
-                  key={`expanded-pdf-page-${pdfPage}`}
-                  src={`/api/invoices/${invoice.id}/file#page=${pdfPage}&toolbar=0&navpanes=0`}
-                  className="w-full h-full border-0"
-                  title="Source Invoice PDF Preview"
-                />
+              {/* Embedded PDF iframe via authenticated Blob URL */}
+              <div className="flex-1 relative bg-slate-950 flex items-center justify-center">
+                {pdfLoading ? (
+                  <div className="flex flex-col items-center space-y-2 text-slate-300 text-xs">
+                    <div className="w-6 h-6 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
+                    <span>Loading authenticated PDF...</span>
+                  </div>
+                ) : pdfError || !pdfBlobUrl ? (
+                  <div className="p-6 text-center text-xs text-rose-300 max-w-xs space-y-2">
+                    <p className="font-semibold">Unable to display PDF preview</p>
+                    <p>{pdfError || 'PDF stream unavailable.'}</p>
+                  </div>
+                ) : (
+                  <iframe
+                    key={`expanded-pdf-page-${pdfPage}`}
+                    src={`${pdfBlobUrl}#page=${pdfPage}&toolbar=0&navpanes=0`}
+                    className="w-full h-full border-0"
+                    title="Source Invoice PDF Preview"
+                  />
+                )}
               </div>
             </div>
           )}

@@ -361,7 +361,7 @@ class StoreExcelExporter:
             # Prevent duplicate suppliers within the same export batch
             if s.gstin:
                 if s.gstin in seen_gstins:
-                    logger.warning("Skipping duplicate supplier GSTIN '%s' in export batch", s.gstin)
+                    logger.warning("Skipping duplicate supplier record %s in export batch", s.id)
                     continue
                 seen_gstins.add(s.gstin)
 

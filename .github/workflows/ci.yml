@@ -162,11 +162,12 @@ jobs:
         working-directory: frontend
         run: npm ci
 
-      - name: Run TypeScript & lint checks
+      - name: Run TypeScript, lint, and unit tests
         working-directory: frontend
         run: |
           npm run typecheck
           npm run lint
+          npm test
 
       - name: Build frontend production bundle
         working-directory: frontend

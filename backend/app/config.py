@@ -135,6 +135,12 @@ class Settings(BaseSettings):
         val = raw.strip().lower()
         return val if val in {"lax", "strict", "none"} else "lax"
 
+    @property
+    def effective_cookie_domain(self) -> Optional[str]:
+        """Return configured cookie domain when explicitly provided, or None for host-only cookies."""
+        raw = (self.auth_cookie_domain or "").strip().lower()
+        return raw or None
+
     model_config = SettingsConfigDict(
         env_file=(str(ROOT_DIR / ".env"), ".env", "../.env"),
         env_file_encoding="utf-8",
@@ -219,6 +225,36 @@ def validate_production_config(settings: Optional[Settings] = None) -> None:
     if cfg.effective_cookie_samesite == "none" and not cfg.effective_cookie_secure:
         raise ConfigurationError(
             "AUTH_COOKIE_SECURE must be true when AUTH_COOKIE_SAMESITE=none."
+        )
+
+    cookie_domain = cfg.effective_cookie_domain
+    if cookie_domain:
+        if (
+            "://" in cookie_domain
+            or "/" in cookie_domain
+            or ":" in cookie_domain
+            or any(ch.isspace() for ch in cookie_domain)
+        ):
+            raise ConfigurationError(
+                "AUTH_COOKIE_DOMAIN must be a hostname or leading-dot parent domain without scheme, port, or path."
+            )
+        bare_domain = cookie_domain.lstrip(".")
+        if bare_domain in {"localhost", "vercel.app", "onrender.com"} or "." not in bare_domain:
+            raise ConfigurationError(
+                "AUTH_COOKIE_DOMAIN cannot target localhost or a public suffix such as vercel.app or onrender.com."
+            )
+        from urllib.parse import urlparse
+
+        origin_hosts = {urlparse(origin).hostname or "" for origin in origins}
+        if not any(h == bare_domain or h.endswith(f".{bare_domain}") for h in origin_hosts):
+            raise ConfigurationError(
+                "AUTH_COOKIE_DOMAIN must share a parent domain with CORS_ALLOWED_ORIGINS (leave empty for separate *.vercel.app / *.onrender.com origins with AUTH_COOKIE_SAMESITE=none)."
+            )
+
+    raw_samesite = (cfg.auth_cookie_samesite or cfg.session_cookie_samesite or "lax").strip().lower()
+    if raw_samesite not in {"lax", "strict", "none"}:
+        raise ConfigurationError(
+            "AUTH_COOKIE_SAMESITE must be one of: lax, strict, none."
         )
 
 

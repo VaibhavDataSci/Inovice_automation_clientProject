@@ -66,6 +66,7 @@ def _set_auth_cookies(
     max_age = max(60, settings.session_ttl_minutes * 60)
     secure = settings.effective_cookie_secure
     samesite = settings.effective_cookie_samesite
+    domain = settings.effective_cookie_domain
 
     response.set_cookie(
         key=settings.session_cookie_name,
@@ -73,6 +74,7 @@ def _set_auth_cookies(
         httponly=True,
         secure=secure,
         samesite=samesite,
+        domain=domain,
         path="/",
         max_age=max_age,
     )
@@ -82,6 +84,7 @@ def _set_auth_cookies(
         httponly=False,
         secure=secure,
         samesite=samesite,
+        domain=domain,
         path="/",
         max_age=max_age,
     )
@@ -90,15 +93,18 @@ def _set_auth_cookies(
 def _clear_auth_cookies(response: Response, settings: Settings) -> None:
     secure = settings.effective_cookie_secure
     samesite = settings.effective_cookie_samesite
+    domain = settings.effective_cookie_domain
     response.delete_cookie(
         key=settings.session_cookie_name,
         path="/",
+        domain=domain,
         secure=secure,
         samesite=samesite,
     )
     response.delete_cookie(
         key=settings.csrf_cookie_name,
         path="/",
+        domain=domain,
         secure=secure,
         samesite=samesite,
     )
@@ -191,6 +197,7 @@ def get_me(
         httponly=False,
         secure=settings.effective_cookie_secure,
         samesite=settings.effective_cookie_samesite,
+        domain=settings.effective_cookie_domain,
         path="/",
         max_age=max(60, settings.session_ttl_minutes * 60),
     )

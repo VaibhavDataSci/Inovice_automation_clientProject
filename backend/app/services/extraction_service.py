@@ -239,11 +239,11 @@ class ExtractionService:
             except Exception as store_exc:
                 # Store failure must NOT roll back product rows already committed
                 db.rollback()
-                store_extraction_error = str(store_exc)
+                store_extraction_error = type(store_exc).__name__
                 logger.warning(
                     "Store extraction failed for invoice %s (product rows preserved): %s",
                     invoice_id,
-                    store_exc,
+                    type(store_exc).__name__,
                 )
 
             # Build response
@@ -265,12 +265,12 @@ class ExtractionService:
 
         except Exception as exc:
             db.rollback()
-            logger.exception(f"Error extracting invoice {invoice_id}: {exc}")
+            logger.error("Error extracting invoice %s: %s", invoice_id, type(exc).__name__)
             invoice.processing_status = "failed"
-            invoice.error_message = str(exc)
+            invoice.error_message = f"Extraction failed ({type(exc).__name__})."
             db.commit()
             raise HTTPException(
                 status_code=500,
-                detail=f"Extraction pipeline failed: {str(exc)}",
+                detail="Extraction pipeline failed.",
             )
 

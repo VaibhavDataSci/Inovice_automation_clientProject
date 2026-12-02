@@ -3,15 +3,14 @@
 The coding agent must update this file at the end of every work session. Do not claim completion without test evidence.
 
 ## Current status
-- **Active Module**: Render Production Readiness (Phase 4 Completed; awaiting approval for Phase 5)
-- **Current Phase**: Phase 4 — Production Deployment Architecture, Render + CI/CD (**COMPLETED**)
+- **Active Module**: Render + Vercel Production Integration (Phase 5 Completed; awaiting user review/push & live deployment)
+- **Current Phase**: Phase 5 — Production Frontend and Backend Integration (**COMPLETED**)
 - **Baseline Status**:
-  - **Render Blueprint & Production Guardrails (`render.yaml`, `backend/app/config.py`, `backend/app/database.py`, `backend/app/main.py`)**: Managed PostgreSQL (`srijain-invoice-db`) + Docker Web Service (`srijain-invoice-api`, `preDeployCommand: alembic upgrade head`, `autoDeployTrigger: checksPass`, `/api/health`), strict fail-fast refusal of SQLite/local storage/weak secrets/wildcard CORS in production (`APP_ENV=production`), production `/docs` disabled, HTTP security headers, bounded chunked upload reads, Tesseract page timeout (`30s`) & semaphore (`2`), proxy headers & graceful DB pool shutdown (`engine.dispose()`).
-  - **GitHub Actions CI/CD (`.github/workflows/ci.yml`)**: Automated PR/main/dispatch checks (`permissions: contents: read`) covering `backend` (Postgres 16, static checks, Alembic upgrade/downgrade/check, full pytest), `docker` (non-root, Tesseract, hygiene, health, prod fail-fast), `frontend` (`npm ci`, `typecheck`, `lint`, `build`), and `security` (`pip-audit`, `npm audit`, tracked secret/DB audit).
-  - **Cloudflare R2 Storage (`S3StorageService`)**: `boto3>=1.35.0` (`1.44.17`) private object storage (`STORAGE_BACKEND=r2`) integrated alongside preserved `LocalStorageService` (`STORAGE_BACKEND=local`), private `StreamingResponse` downloads, and orphan rollback cleanup.
-  - **PostgreSQL & Alembic Priority Fix (`alembic/env.py`)**: Prioritized `config.get_main_option("sqlalchemy.url")` ahead of `ALEMBIC_DATABASE_URL` so programmatic SQLite tests run isolated even when `ALEMBIC_DATABASE_URL` is exported.
-  - **Full Combined Suite (SQLite + Live PostgreSQL 16)**: **309 passed, 0 failed, 0 skipped** in `164.97s` (`TEST_POSTGRES_URL` set against Compose `postgres:16-alpine`).
-  - **Frontend Verification**: `npm run typecheck`, `npm run lint`, `npm run build` (`1.44s`), and `npm audit --omit=dev --audit-level=high` (`0 vulnerabilities`).
+  - **Cross-Origin Frontend ↔ Backend (`frontend/src/utils/api.ts`, `backend/app/api/routes/auth.py`, `backend/app/config.py`, `frontend/vercel.json`)**: Implemented `VITE_API_BASE_URL` resolution (`resolveApiUrl`), wired `AUTH_COOKIE_DOMAIN` across `login`/`me`/`logout`, added production cookie/CORS compatibility validation, exposed `Content-Disposition` & `Content-Length` via CORS, replaced all relative PDF `<iframe>`/pop-out and Excel `.xlsx` links with authenticated `fetch()` Blob helpers + `URL.revokeObjectURL()` cleanup, and added `frontend/vercel.json` SPA rewrites & security headers.
+  - **Log Hygiene (`store_repository.py`, `store_excel_exporter.py`, `auth_service.py`, `extraction_service.py`)**: Replaced supplier names, GSTINs, invoice numbers, user emails, and verbose tracebacks in logs with internal UUIDs and exception types.
+  - **Render Blueprint, R2, PostgreSQL & CI/CD**: Preserved intact (`render.yaml`, `.github/workflows/ci.yml`, `tests/synthetic_invoice_fixture.py`).
+  - **Full Combined Suite (SQLite + Live PostgreSQL 16)**: **313 passed, 0 failed, 0 skipped** in `65.09s`.
+  - **Frontend Verification**: `npm run typecheck`, `npm run lint`, `npm test` (`7/7`), `npm run build` (`1.38s`), and `npm audit --omit=dev --audit-level=high` (`0 vulnerabilities`).
 - **Last updated**: 2026-12-02
 
 ---
@@ -72,6 +71,30 @@ The coding agent must update this file at the end of every work session. Do not 
 ---
 
 ## Session log
+
+### Render + Vercel Integration Phase 5 — Production Frontend & Cross-Origin Auth (2026-12-02)
+
+#### Changes Delivered
+- **Frontend API Base URL & Authenticated Blob Media (`frontend/src/utils/api.ts`, `frontend/src/vite-env.d.ts`, `frontend/.env.example`, `frontend/src/App.tsx`, `ReviewWorkspace.tsx`, `ExpandedProductEditor.tsx`, `InvoiceList.tsx`, `StoreWorkspace.tsx`, `ExportDashboard.tsx`, `StoreExportDashboard.tsx`)**:
+  - Added `resolveApiUrl()` and `normalizeApiBaseUrl()` supporting `VITE_API_BASE_URL` in production while retaining local `/api` Vite proxy and avoiding `/api/api` double prefixes.
+  - Added `fetchAuthenticatedBlobUrl()`, `downloadAuthenticatedFile()`, and `openAuthenticatedPdfInNewTab()` using `credentials: 'include'`, `401` session-expiry handling, and `URL.revokeObjectURL()` cleanup across all PDF iframes, pop-out tabs, PDF downloads, and Product/Store Excel downloads.
+- **Cross-Origin Cookie Domain, CORS & Validation (`backend/app/config.py`, `backend/app/api/routes/auth.py`, `backend/app/main.py`)**:
+  - Wired `settings.effective_cookie_domain` (`AUTH_COOKIE_DOMAIN`) into `_set_auth_cookies()`, `_clear_auth_cookies()`, and `get_me()`.
+  - Added `validate_production_config()` checks for invalid cookie domains, public suffixes (`.vercel.app`, `.onrender.com`), parent-domain mismatches against `CORS_ALLOWED_ORIGINS`, invalid `SameSite`, and `SameSite=none` without `Secure=true`.
+  - Configured CORS `expose_headers=["Content-Disposition", "Content-Length"]`.
+- **Vercel Config & Log Hygiene (`frontend/vercel.json`, `store_repository.py`, `store_excel_exporter.py`, `auth_service.py`, `extraction_service.py`)**:
+  - Added `frontend/vercel.json` SPA rewrites (`/(.*) -> /index.html`) and security headers.
+  - Sanitized user emails, supplier names, GSTINs, invoice numbers, and verbose tracebacks from operational log lines.
+- **Tests (`tests/test_phase5_cross_origin.py`, `frontend/tests/api.test.ts`, `frontend/package.json`, `.github/workflows/ci.yml`)**:
+  - Added 4 backend integration tests and 7 frontend unit tests (`npm test`).
+
+#### Verification & Test Results
+- **Frontend Suite (`cd frontend`)**: `npm run typecheck`, `npm run lint`, `npm test` (`7/7` passed), `npm run build` (`1.38s`), and `npm audit --omit=dev --audit-level=high` (`found 0 vulnerabilities`).
+- **Docker Backend Image**: Rebuilt cleanly via `docker compose build backend`.
+- **Full Backend + Live PostgreSQL 16 Suite (`TEST_POSTGRES_URL=... .venv/bin/pytest -q`)**: **313 passed, 0 failed, 0 skipped** in `65.09s`.
+- **Local Data Preservation**: `data/app.db` verified completely untouched (`{'invoices': 1, 'product_rows': 59, 'stores': 21, 'export_batches': 5, 'store_export_batches': 7}`).
+
+---
 
 ### Render Readiness Phase 4 — Production Deployment Architecture, Render + CI/CD (2026-12-01)
 
