@@ -76,3 +76,7 @@ yarn-error.log*
 .vscode/
 *.swp
 *.swo
+
+# Local Zoho Catalyst CLI configuration
+.catalystrc
+catalyst.json
