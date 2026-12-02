@@ -12,7 +12,7 @@ from typing import Any, Dict, List
 
 CATALYST_PROJECT_ID = "108399000000013050"
 CATALYST_ORG_ID = "60098783677"
-CATALYST_DEFAULT_BUCKET = "srijain-invoice-1083990000"
+CATALYST_DEFAULT_BUCKET = "srijaininvoices"
 CATALYST_OCR_JOBPOOL_ID = "108399000000017001"
 
 # Verified Development environment table IDs in SrijainInvoice (108399000000013050)

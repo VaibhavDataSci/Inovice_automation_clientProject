@@ -3,17 +3,18 @@
 The coding agent must update this file at the end of every work session. Do not claim completion without test evidence.
 
 ## Current status
-- **Active Module**: Zoho Catalyst Native Migration (`feat/zoho-catalyst-native-migration` — Phases A–E implemented; awaiting user CLI login & Stratus one-time console activation for Phase F live deploy)
-- **Current Phase**: Phase E Complete / Phase F Pre-Deployment Verification
+- **Active Module**: Zoho Catalyst Native Migration (`feat/zoho-catalyst-native-migration` — Phase F Pre-Deployment Preparation complete; awaiting user approval before live Catalyst deployment)
+- **Current Phase**: Phase F — Pre-Deployment Verification & Preparation (Development Environment)
 - **Baseline Status**:
   - **Catalyst Project (`SrijainInvoice`, Org `60098783677`, Project `108399000000013050`, IN DC `Development`)**:
-    - Provisioned via Zoho MCP: **12 Data Store tables** (`Invoices`, `ProductRows`, `ExportBatches`, `Stores`, `StoreInvoiceLinks`, `SyntheticMobileAllocations`, `StoreExportBatches`, `StoreExportItems`, `Users`, `UserSessions`, `PasswordResetTokens`, `OcrJobs`) with all columns, unique constraints, and `ON-DELETE-CASCADE` foreign keys; **Job Pool** `ocr_appsail_pool` (`108399000000017001`, type `AppSail`, capacity `2`).
-    - Verified Slate is already activated (`CatalystbyZoho_List_All_Slate_Apps` succeeded).
-    - Pending one-time user action: (1) click **Stratus → Start Exploring** in Catalyst Console so `srijain-invoice-1083990000` protected bucket can be created, and (2) run `catalyst login --dc in` so `catalyst init` / `appsail:add` / `slate:create` / `catalyst deploy` can execute.
-  - **Catalyst Backend & Async OCR (`backend/app/config.py`, `database.py`, `orm_compat.py`, `catalyst_context.py`, `catalyst_datastore.py`, `storage.py`, `ocr_job_service.py`, `internal_jobs.py`, `invoices.py`, `Dockerfile.appsail`, `requirements.catalyst.txt`)**:
-    - Implemented `CatalystDataStoreSession`, `CatalystStratusStorageService`, zero-SQLAlchemy `orm_compat`, async Catalyst Job Scheduling OCR orchestration (`POST /api/invoices/{id}/extract` + `GET /api/invoices/{id}/extract/status` + `POST /api/internal/jobs/ocr-extract`), and standalone migration script (`scripts/migrate_postgres_r2_to_catalyst.py`).
-    - Verified zero-SQLAlchemy FastAPI boot (`DB_BACKEND=catalyst_datastore`, `STORAGE_BACKEND=catalyst_stratus`).
-  - **Frontend (`frontend/public/_redirects`, `frontend/src/components/InvoiceList.tsx`, `frontend/.env.example`)**: Added Slate SPA `_redirects` and async `202` OCR polling support; `npm run typecheck`, `npm run lint`, `npm test` (`7/7`), and `npm run build` (`1.50s`) passed.
+    - Provisioned & verified via Zoho MCP: **12 Data Store tables** (`Invoices`, `ProductRows`, `ExportBatches`, `Stores`, `StoreInvoiceLinks`, `SyntheticMobileAllocations`, `StoreExportBatches`, `StoreExportItems`, `Users`, `UserSessions`, `PasswordResetTokens`, `OcrJobs`) with all columns, unique constraints, and `ON-DELETE-CASCADE` foreign keys; **AppSail Job Pool** `ocr_appsail_pool` (`108399000000017001`, type `AppSail`, capacity `2`).
+    - Verified & reused existing Stratus bucket `srijaininvoices` (`https://srijaininvoices-development.zohostratus.in`, `encryption: true`, `versioning: false`, `caching: Disabled`, non-public `HTTP 403`). Updated `scripts/catalyst_schema.py` and `.env.catalyst.example` to reference `srijaininvoices`.
+    - Verified local Catalyst CLI v1.29.3 initialization (`.catalystrc`), AppSail Docker link (`catalyst.json` -> `srijain-api`, `docker://srijain-appsail-test:amd64`, HTTP port `9000`), and Slate link (`catalyst.json` + `frontend/.catalyst/slate-config.toml` + `frontend/cli-config.json` -> `srijain-web`, `react-vite`). No Catalyst deploy has been executed yet.
+  - **Docker Image & Smoke Test (`srijain-appsail-test:amd64`)**:
+    - Verified `amd64/linux` image (`243,625,112` bytes), Tesseract 5.5.0 (`eng`, `osd`), and AppSail startup smoke test (`X_ZOHO_CATALYST_LISTEN_PORT=9000`, `APP_ENV=production`, `DB_BACKEND=catalyst_datastore`, `STORAGE_BACKEND=catalyst_stratus`). Fixed `health.py` and `dependencies/auth.py` so missing credentials/Catalyst context return `503 degraded` on `/api/health` and `401` on protected endpoints instead of `500`.
+  - **Verification**:
+    - `.venv/bin/pytest -q -k "not postgresql"` -> `314 passed, 6 deselected` (19 deprecation warnings) in `64.93s`.
+    - `npm --prefix frontend run typecheck && npm --prefix frontend run lint && npm --prefix frontend test && npm --prefix frontend run build` -> all passed (`7/7` frontend tests, Vite build `1.48s`, `frontend/dist/_redirects` present).
 - **Last updated**: 2026-12-02
 
 ---

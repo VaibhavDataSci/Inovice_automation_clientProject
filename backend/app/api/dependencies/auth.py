@@ -19,7 +19,6 @@ SAFE_HTTP_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 def require_authenticated_session(
     request: Request,
-    db: Session = Depends(get_db),
 ) -> tuple[User, UserSession]:
     """Verify HTTP-only session cookie and enforce double-submit CSRF protection on unsafe methods."""
     settings = get_settings()
@@ -31,36 +30,52 @@ def require_authenticated_session(
             detail="Authentication required. Please sign in.",
         )
 
+    from backend.app.database import get_db
+
+    db_provider = request.app.dependency_overrides.get(get_db, get_db)
+    raw_db = db_provider(request) if db_provider is get_db else db_provider()
+    is_iterator = hasattr(raw_db, "__next__")
+    db = next(raw_db) if is_iterator else raw_db
     try:
-        user, session = validate_session(db, raw_token, settings=settings)
-    except SessionExpiredError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=str(exc),
-        ) from exc
-    except InactiveAccountError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=str(exc),
-        ) from exc
-
-    if settings.csrf_enabled and request.method.upper() not in SAFE_HTTP_METHODS:
-        csrf_cookie = request.cookies.get(settings.csrf_cookie_name) or ""
-        csrf_header = request.headers.get("X-CSRF-Token") or ""
-        if (
-            not csrf_cookie
-            or not csrf_header
-            or not hmac.compare_digest(csrf_cookie, csrf_header)
-            or not hmac.compare_digest(csrf_header, session.csrf_token)
-        ):
+        try:
+            user, session = validate_session(db, raw_token, settings=settings)
+        except SessionExpiredError as exc:
             raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="CSRF validation failed. Refresh the page and try again.",
-            )
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=str(exc),
+            ) from exc
+        except InactiveAccountError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=str(exc),
+            ) from exc
 
-    request.state.current_user = user
-    request.state.current_session = session
-    return user, session
+        if settings.csrf_enabled and request.method.upper() not in SAFE_HTTP_METHODS:
+            csrf_cookie = request.cookies.get(settings.csrf_cookie_name) or ""
+            csrf_header = request.headers.get("X-CSRF-Token") or ""
+            if (
+                not csrf_cookie
+                or not csrf_header
+                or not hmac.compare_digest(csrf_cookie, csrf_header)
+                or not hmac.compare_digest(csrf_header, session.csrf_token)
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="CSRF validation failed. Refresh the page and try again.",
+                )
+
+        request.state.current_user = user
+        request.state.current_session = session
+        return user, session
+    finally:
+        if is_iterator:
+            try:
+                next(raw_db)
+            except StopIteration:
+                pass
+            finally:
+                if hasattr(raw_db, "close"):
+                    raw_db.close()
 
 
 def require_authenticated_user(

@@ -1,9 +1,9 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Request, status
 from fastapi.responses import JSONResponse
 
 from backend.app.config import get_settings
-from backend.app.database import get_db
-from backend.app.orm_compat import Session, text
+from backend.app.database import open_db_session
+from backend.app.orm_compat import text
 from backend.app.schemas.health import HealthResponse, StorageHealthInfo
 from backend.app.services.storage import get_storage_service
 
@@ -11,15 +11,23 @@ router = APIRouter(tags=["Health"])
 
 
 @router.get("/health", response_model=HealthResponse, summary="System Health & Infrastructure Check")
-def check_health(db: Session = Depends(get_db)):
+def check_health(request: Request):
     settings = get_settings()
 
     # 1. Check Database Connectivity (SQLite or Catalyst Data Store)
     db_status = "connected"
+    db = None
     try:
+        db = open_db_session(request=request)
         db.execute(text("SELECT 1"))
     except Exception as e:
         db_status = f"error: {type(e).__name__}"
+    finally:
+        if db is not None:
+            try:
+                db.close()
+            except Exception:
+                pass
 
     # 2. Check Storage Subsystem (without leaking credentials or internal paths)
     storage_initialized = False
