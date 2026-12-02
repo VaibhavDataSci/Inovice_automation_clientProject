@@ -79,7 +79,7 @@ def submit_catalyst_appsail_ocr_job(
         "target_type": "AppSail",
         "target_id": target_id,
         "jobpool_id": jobpool_id,
-        "url": "api/internal/jobs/ocr-extract",
+        "url": "/api/internal/jobs/ocr-extract",
         "request_method": "POST",
         "params": {
             "invoice_id": invoice_id,
@@ -93,7 +93,11 @@ def submit_catalyst_appsail_ocr_job(
             "retry_interval": 60,  # Catalyst requires seconds in [60, 86400]
         },
     }
-    resp = catalyst_app.job_scheduling().job().submit_job(payload)
+    job_scheduling = catalyst_app.job_scheduling()
+    # zcatalyst_sdk exposes `.job` as a @property; keep callable fallback for legacy test doubles
+    job_attr = getattr(job_scheduling, "job", None)
+    job_client = job_attr() if callable(job_attr) else job_attr
+    resp = job_client.submit_job(payload)
     if isinstance(resp, dict):
         job_id = resp.get("job_id")
         return str(job_id) if job_id is not None else None

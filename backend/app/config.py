@@ -51,7 +51,15 @@ class Settings(BaseSettings):
         "http://127.0.0.1:4800",
     ]
     cors_allowed_origins: Optional[str] = None
-    catalyst_gateway_cors: bool = False  # Set true when Catalyst Authorized Domains injects CORS headers
+    catalyst_gateway_cors: bool = Field(
+        default=False,
+        validation_alias=AliasChoices(
+            "GATEWAY_CORS_MANAGED",
+            "ZOHO_GATEWAY_CORS",
+            "CATALYST_GATEWAY_CORS",
+            "catalyst_gateway_cors",
+        ),
+    )  # Set true when Catalyst Authorized Domains injects CORS headers
 
     # Database configuration
     # 'sqlite' is strictly for local dev/tests; 'catalyst_datastore' is used on Zoho Catalyst.
@@ -68,23 +76,70 @@ class Settings(BaseSettings):
     max_upload_size_bytes: int = 25 * 1024 * 1024  # 25 MB default limit
 
     # Catalyst Stratus & Project Configuration
-    catalyst_stratus_bucket: Optional[str] = None
+    # Accepts plain / ZOHO_* aliases because Catalyst AppSail restricts user env var keys containing 'CATALYST'.
+    catalyst_stratus_bucket: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "STRATUS_BUCKET_NAME",
+            "ZOHO_STRATUS_BUCKET",
+            "CATALYST_STRATUS_BUCKET",
+            "catalyst_stratus_bucket",
+        ),
+    )
     catalyst_project_id: Optional[str] = Field(
         default=None,
-        validation_alias=AliasChoices("CATALYST_PROJECT_ID", "catalyst_project_id"),
+        validation_alias=AliasChoices("CATALYST_PROJECT_ID", "ZOHO_PROJECT_ID", "catalyst_project_id"),
     )
     catalyst_org_id: Optional[str] = Field(
         default=None,
-        validation_alias=AliasChoices("X_ZOHO_CATALYST_ORG_ID", "CATALYST_ORG_ID", "catalyst_org_id"),
+        validation_alias=AliasChoices("X_ZOHO_CATALYST_ORG_ID", "ZOHO_ORG_ID", "CATALYST_ORG_ID", "catalyst_org_id"),
     )
     catalyst_environment: str = Field(
         default="Development",
-        validation_alias=AliasChoices("X_ZOHO_CATALYST_ENVIRONMENT", "CATALYST_ENVIRONMENT", "catalyst_environment"),
+        validation_alias=AliasChoices(
+            "X_ZOHO_CATALYST_ENVIRONMENT",
+            "CATALYST_USER_ENVIRONMENT",
+            "ZOHO_ENVIRONMENT",
+            "CATALYST_ENVIRONMENT",
+            "catalyst_environment",
+        ),
     )
-    catalyst_ocr_jobpool_id: Optional[str] = None
-    catalyst_ocr_appsail_target_id: Optional[str] = None
-    catalyst_ocr_job_secret: Optional[str] = None
-    catalyst_ocr_async_enabled: bool = False
+    catalyst_ocr_jobpool_id: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "OCR_JOBPOOL_ID",
+            "ZOHO_OCR_JOBPOOL_ID",
+            "CATALYST_OCR_JOBPOOL_ID",
+            "catalyst_ocr_jobpool_id",
+        ),
+    )
+    catalyst_ocr_appsail_target_id: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "OCR_APPSAIL_TARGET_ID",
+            "ZOHO_OCR_APPSAIL_TARGET_ID",
+            "CATALYST_OCR_APPSAIL_TARGET_ID",
+            "catalyst_ocr_appsail_target_id",
+        ),
+    )
+    catalyst_ocr_job_secret: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "INTERNAL_JOB_SECRET",
+            "ZOHO_INTERNAL_JOB_SECRET",
+            "CATALYST_OCR_JOB_SECRET",
+            "catalyst_ocr_job_secret",
+        ),
+    )
+    catalyst_ocr_async_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices(
+            "OCR_ASYNC_ENABLED",
+            "ZOHO_OCR_ASYNC_ENABLED",
+            "CATALYST_OCR_ASYNC_ENABLED",
+            "catalyst_ocr_async_enabled",
+        ),
+    )
 
     # OCR reliability controls
     ocr_page_timeout_seconds: int = 30

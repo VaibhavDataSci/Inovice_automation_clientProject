@@ -3,18 +3,17 @@
 The coding agent must update this file at the end of every work session. Do not claim completion without test evidence.
 
 ## Current status
-- **Active Module**: Zoho Catalyst Native Migration (`feat/zoho-catalyst-native-migration` — Phase F Pre-Deployment Preparation complete; awaiting user approval before live Catalyst deployment)
-- **Current Phase**: Phase F — Pre-Deployment Verification & Preparation (Development Environment)
+- **Active Module**: Zoho Catalyst Native Migration (`feat/zoho-catalyst-native-migration` — Phase F Development Deployment & End-to-End Live Verification **PASSED**; Production untouched pending approval)
+- **Current Phase**: Phase F — Development Live Deployment & End-to-End Verification Complete
 - **Baseline Status**:
-  - **Catalyst Project (`SrijainInvoice`, Org `60098783677`, Project `108399000000013050`, IN DC `Development`)**:
-    - Provisioned & verified via Zoho MCP: **12 Data Store tables** (`Invoices`, `ProductRows`, `ExportBatches`, `Stores`, `StoreInvoiceLinks`, `SyntheticMobileAllocations`, `StoreExportBatches`, `StoreExportItems`, `Users`, `UserSessions`, `PasswordResetTokens`, `OcrJobs`) with all columns, unique constraints, and `ON-DELETE-CASCADE` foreign keys; **AppSail Job Pool** `ocr_appsail_pool` (`108399000000017001`, type `AppSail`, capacity `2`).
-    - Verified & reused existing Stratus bucket `srijaininvoices` (`https://srijaininvoices-development.zohostratus.in`, `encryption: true`, `versioning: false`, `caching: Disabled`, non-public `HTTP 403`). Updated `scripts/catalyst_schema.py` and `.env.catalyst.example` to reference `srijaininvoices`.
-    - Verified local Catalyst CLI v1.29.3 initialization (`.catalystrc`), AppSail Docker link (`catalyst.json` -> `srijain-api`, `docker://srijain-appsail-test:amd64`, HTTP port `9000`), and Slate link (`catalyst.json` + `frontend/.catalyst/slate-config.toml` + `frontend/cli-config.json` -> `srijain-web`, `react-vite`). No Catalyst deploy has been executed yet.
-  - **Docker Image & Smoke Test (`srijain-appsail-test:amd64`)**:
-    - Verified `amd64/linux` image (`243,625,112` bytes), Tesseract 5.5.0 (`eng`, `osd`), and AppSail startup smoke test (`X_ZOHO_CATALYST_LISTEN_PORT=9000`, `APP_ENV=production`, `DB_BACKEND=catalyst_datastore`, `STORAGE_BACKEND=catalyst_stratus`). Fixed `health.py` and `dependencies/auth.py` so missing credentials/Catalyst context return `503 degraded` on `/api/health` and `401` on protected endpoints instead of `500`.
-  - **Verification**:
-    - `.venv/bin/pytest -q -k "not postgresql"` -> `314 passed, 6 deselected` (19 deprecation warnings) in `64.93s`.
-    - `npm --prefix frontend run typecheck && npm --prefix frontend run lint && npm --prefix frontend test && npm --prefix frontend run build` -> all passed (`7/7` frontend tests, Vite build `1.48s`, `frontend/dist/_redirects` present).
+  - **Deployed Catalyst Development Services (`SrijainInvoice`, Org `60098783677`, Project `108399000000013050`, IN DC `Development`)**:
+    - **AppSail (`srijain-api`, ID `108399000000030061`)**: `https://srijain-api-50048436069.development.catalystappsail.in` (`linux/amd64` Docker, `1024 MB`, port `9000`). Connected live to CloudScale Data Store (`12` tables) and private Stratus bucket `srijaininvoices`. Configured with non-`CATALYST_` runtime env aliases, Gateway CORS (`GATEWAY_CORS_MANAGED=true`), and rotated `AUTH_SECRET_KEY` / `INTERNAL_JOB_SECRET` stored exclusively in AppSail configuration.
+    - **Slate (`srijain-web`, App `40337000000006001`)**: `https://srijain-web-jfwymcdz.onslate.in` (React + Vite production bundle statically linked to the AppSail URL, SPA `_redirects`, registered CORS domain `108399000000018719`).
+    - **Async OCR Job Pool (`ocr_appsail_pool`, ID `108399000000017001`, capacity `2`)**: Dispatches AppSail HTTP jobs to `/api/internal/jobs/ocr-extract` with Tesseract 5.5.0 + PyMuPDF OCR.
+    - **Initial `ADMIN` Bootstrapped**: `admin@srijainplywoods.in` (`ROWID` `108399000000024432`, `must_change_password=true`), unused one-time credential saved to gitignored `0600` `.env.admin-once`.
+  - **Live & Local Verification**:
+    - Live E2E synthetic PDF run passed (`Slate /` + `/review`, `OPTIONS` CORS, `/api/health` `200`, Login + CSRF `403`, Stratus upload/byte-exact download, Catalyst Job Scheduling `202` -> `SUCCESS` (`108399000000031019`) + Tesseract OCR extraction, Product 29-col `Item Import` `.xlsx`, Store 18-col `Client Import` `.xlsx`, cascade invoice delete preserving historical exports, and admin password rotation).
+    - Local regression suites after final code edits: `.venv/bin/pytest -q -k "not postgresql"` (`314 passed, 6 deselected` in `64.86s`), `npm --prefix frontend run typecheck`, `lint`, `test` (`7/7`), and `build` (`1.45s`) all passed.
 - **Last updated**: 2026-12-02
 
 ---
@@ -75,6 +74,26 @@ The coding agent must update this file at the end of every work session. Do not 
 ---
 
 ## Session log
+
+### Zoho Catalyst Migration Phase F — Live Development Deployment & End-to-End Verification (2026-12-02)
+
+#### Changes Delivered
+- **AppSail & Job Scheduling Runtime Fixes (`backend/app/config.py`, `backend/app/services/ocr_job_service.py`, `tests/test_catalyst_async_ocr.py`)**:
+  - Added plain/`ZOHO_*` env var aliases (`STRATUS_BUCKET_NAME`, `OCR_JOBPOOL_ID`, `OCR_APPSAIL_TARGET_ID`, `INTERNAL_JOB_SECRET`, `OCR_ASYNC_ENABLED`, `GATEWAY_CORS_MANAGED`, `ZOHO_ORG_ID`, `ZOHO_ENVIRONMENT`) alongside existing `CATALYST_*` keys so AppSail custom env vars avoid restricted `CATALYST_*` collisions.
+  - Fixed `submit_catalyst_appsail_ocr_job()` to access `catalyst_app.job_scheduling().job` as a `@property` (with callable fallback for doubles) and target leading-slash `"/api/internal/jobs/ocr-extract"` (omitting `/` returned Catalyst HTTP `530`).
+- **Frontend Vite Production Env Inlining (`frontend/src/utils/api.ts`)**:
+  - Updated `getRuntimeViteEnv()` to statically read `import.meta.env.VITE_API_BASE_URL` and `import.meta.env.PROD` inside `try/catch` so Vite statically embeds the production AppSail origin while preserving Node.js test execution.
+- **Catalyst Development Provisioning & Live Verification (`SrijainInvoice`)**:
+  - Deployed `srijain-api` (`1024 MB`, `linux/amd64`, port `9000`) and `srijain-web` (`react-vite`), registered `srijain-web-jfwymcdz.onslate.in` in Catalyst CORS Domains (`108399000000018719`), configured 18 runtime env vars directly in AppSail with silently rotated secrets, and bootstrapped `admin@srijainplywoods.in` (`must_change_password=true`, gitignored `0600` `.env.admin-once`).
+
+#### Verification & Test Results
+- **Live End-to-End Against Real Catalyst Development Services (synthetic 300 DPI invoice PDF)**:
+  - Slate SPA (`GET /`, `GET /review`), `OPTIONS` CORS preflight, `/api/health` (`connected`, `catalyst_stratus`), Admin login + `UserSessions` Data Store persistence + CSRF `403`, Stratus upload/byte-exact download (`26,110,545` bytes), async Catalyst Job Scheduling (`202` -> `SUCCESS`, job `108399000000031019`) + Tesseract OCR extraction (`Marine Plywood 18mm 8x4` + supplier `BHARAT SYNTHETIC TIMBERS LLP`), Product review/approval + 29-col `Item Import` `.xlsx` export, Store approval + 18-col `Client Import` `.xlsx` export, cascade invoice deletion preserving historical exports, and admin password rotation all passed.
+- **Local Automated Suites**:
+  - `.venv/bin/pytest -q -k "not postgresql"` → `314 passed, 6 deselected` (19 warnings) in `64.86s` (note: 6 PostgreSQL-only tests deselected; unit tests in `test_catalyst_persistence.py` and `test_catalyst_async_ocr.py` use `_FakeCatalystApp` doubles).
+  - `npm --prefix frontend run typecheck && npm --prefix frontend run lint && npm --prefix frontend test && npm --prefix frontend run build` → `7/7` tests passed; Vite build `1.45s`.
+
+---
 
 ### Render + Vercel Integration Phase 5 — Production Frontend & Cross-Origin Auth (2026-12-02)
 

@@ -69,7 +69,7 @@ class TestAsyncOcrJobScheduling:
                 return {"job_id": "cat_job_999", "job_status": "PENDING"}
 
         fake_cat_app = SimpleNamespace(
-            job_scheduling=lambda: SimpleNamespace(job=lambda: _FakeJobClient())
+            job_scheduling=lambda: SimpleNamespace(job=_FakeJobClient())
         )
         import backend.app.services.catalyst_context as ctx_mod
 

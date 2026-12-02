@@ -29,10 +29,13 @@ export function getCsrfToken(): string | null {
 
 function getRuntimeViteEnv(): { baseUrl?: string; isProd: boolean } {
   try {
-    const env = (import.meta as unknown as { env?: Record<string, unknown> })?.env;
+    // Direct static property access so Vite inlines import.meta.env.* at build time;
+    // falls into catch safely when tests run outside Vite under plain Node.js.
+    const rawBaseUrl = import.meta.env.VITE_API_BASE_URL;
+    const rawProd = import.meta.env.PROD;
     return {
-      baseUrl: typeof env?.VITE_API_BASE_URL === 'string' ? env.VITE_API_BASE_URL : undefined,
-      isProd: Boolean(env?.PROD),
+      baseUrl: typeof rawBaseUrl === 'string' ? rawBaseUrl : undefined,
+      isProd: Boolean(rawProd),
     };
   } catch {
     return { baseUrl: undefined, isProd: false };
